@@ -37,8 +37,13 @@ public final class MinecraftParticleCapture {
         this.particles = particles;
     }
 
-    public RemixParticleRenderer.PreparedFrame prepare(float tickDelta) {
-        long frame = particles.beginPreparation();
+    /**
+     * Captures particles on the particle worker, relative to the render origin the render
+     * thread read before dispatching the work.
+     */
+    public RemixParticleRenderer.PreparedFrame prepare(
+            float tickDelta, double originX, double originY, double originZ) {
+        long frame = particles.beginPreparation(originX, originY, originZ);
         Minecraft client = Minecraft.getInstance();
         if (client.particleEngine == null) {
             return particles.finishPreparation(frame);

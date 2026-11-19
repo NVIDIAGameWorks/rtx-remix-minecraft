@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.nvidia.rtxremix.InstanceCategoryBit;
 import com.nvidia.rtxremix.Transform;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.texture.BlockTextureManager;
 import com.nvidia.rtxremix.minecraft.texture.MinecraftBlockAtlasSource;
 import org.joml.Matrix4f;
@@ -58,6 +59,7 @@ public final class RemixFirstPersonPass implements AutoCloseable {
      */
     public static final float VIEW_MODEL_SCALE = 0.1f;
 
+    private final RenderOrigin renderOrigin;
     private final RemixVertexConsumerProvider provider = new RemixVertexConsumerProvider();
     private final CapturingImmediate immediate = new CapturingImmediate(provider);
     private final Transform cameraToWorld = new Transform();
@@ -71,6 +73,11 @@ public final class RemixFirstPersonPass implements AutoCloseable {
     private Vec3 pendingMainHandLightPosition;
     private Vec3 pendingOffHandLightPosition;
     private float[] reusableBoneData = EMPTY_BONES;
+
+    /** @param renderOrigin origin that the camera-attached root is submitted relative to */
+    public RemixFirstPersonPass(RenderOrigin renderOrigin) {
+        this.renderOrigin = renderOrigin;
+    }
 
     /**
      * Runs the supplied vanilla held-item renderer against a Remix-only
@@ -115,7 +122,8 @@ public final class RemixFirstPersonPass implements AutoCloseable {
 
             int boneCount = context.getBoneCount();
             reusableBoneData = snapshotCorrectedBones(context, boneCount, reusableBoneData);
-            setCameraToWorld(camera, cameraToWorld);
+            setCameraToWorld(camera.getPosition(), camera.getYRot(), camera.getXRot(),
+                    renderOrigin, cameraToWorld);
             pendingMainHandLightPosition = findHeldBlockLightPosition(
                     layers, context, reusableBoneData, boneCount, InteractionHand.MAIN_HAND);
             pendingOffHandLightPosition = findHeldBlockLightPosition(
@@ -144,7 +152,7 @@ public final class RemixFirstPersonPass implements AutoCloseable {
         return pendingResult != null;
     }
 
-    /** World-space emitter anchor used by the shaped held-beacon light path. */
+    /** Emitter anchor in absolute world coordinates, used by the shaped held-beacon light path. */
     public Vec3 getPendingHeldLightPosition(EquipmentSlot slot) {
         if (pendingResult == null) return null;
         return switch (slot) {
@@ -220,7 +228,7 @@ public final class RemixFirstPersonPass implements AutoCloseable {
 
         RemixEntitySubmitter.composeRigidTransform(cameraToWorld, transformData,
                 transformCount, bestTransform, heldLightTransform);
-        return transformPoint(heldLightTransform,
+        return transformPoint(heldLightTransform, renderOrigin,
                 (minX + maxX) * 0.5f,
                 (minY + maxY) * 0.5f,
                 (minZ + maxZ) * 0.5f);
@@ -230,12 +238,16 @@ public final class RemixFirstPersonPass implements AutoCloseable {
         return BLOCK_ATLAS_TEXTURE.equals(textureId);
     }
 
-    static Vec3 transformPoint(Transform transform, float x, float y, float z) {
+    /**
+     * Returns a local point of {@code transform}, whose translation is relative to
+     * {@code origin}, in absolute world coordinates. The origin is added in double precision.
+     */
+    static Vec3 transformPoint(Transform transform, RenderOrigin origin, float x, float y, float z) {
         float[] m = transform.matrix;
         return new Vec3(
-                m[0] * x + m[1] * y + m[2] * z + m[3],
-                m[4] * x + m[5] * y + m[6] * z + m[7],
-                m[8] * x + m[9] * y + m[10] * z + m[11]);
+                origin.x() + (m[0] * x + m[1] * y + m[2] * z + m[3]),
+                origin.y() + (m[4] * x + m[5] * y + m[6] * z + m[7]),
+                origin.z() + (m[8] * x + m[9] * y + m[10] * z + m[11]));
     }
 
     private float[] snapshotCorrectedBones(EntityRenderContext context,
@@ -290,12 +302,13 @@ public final class RemixFirstPersonPass implements AutoCloseable {
 
     /**
      * Builds an object-to-world transform whose local axes match Minecraft's
-     * camera space: +X right, +Y up, and -Z forward.
+     * camera space: +X right, +Y up, and -Z forward. Its translation is
+     * {@code cameraPos} relative to {@code origin}, like the submitted camera.
      */
-    private static void setCameraToWorld(Camera camera, Transform transform) {
-        Vec3 pos = camera.getPosition();
-        float yawRad = (float) Math.toRadians(-camera.getYRot());
-        float pitchRad = (float) Math.toRadians(camera.getXRot());
+    static void setCameraToWorld(Vec3 cameraPos, float yawDegrees, float pitchDegrees,
+                                 RenderOrigin origin, Transform transform) {
+        float yawRad = (float) Math.toRadians(-yawDegrees);
+        float pitchRad = (float) Math.toRadians(pitchDegrees);
 
         float forwardX = (float) (Math.sin(yawRad) * Math.cos(pitchRad));
         float forwardY = (float) (-Math.sin(pitchRad));
@@ -312,15 +325,15 @@ public final class RemixFirstPersonPass implements AutoCloseable {
         transform.set(0, 0, rightX);
         transform.set(0, 1, upX);
         transform.set(0, 2, -forwardX);
-        transform.set(0, 3, (float) pos.x);
+        transform.set(0, 3, origin.relativeX(cameraPos.x));
         transform.set(1, 0, rightY);
         transform.set(1, 1, upY);
         transform.set(1, 2, -forwardY);
-        transform.set(1, 3, (float) pos.y);
+        transform.set(1, 3, origin.relativeY(cameraPos.y));
         transform.set(2, 0, rightZ);
         transform.set(2, 1, upZ);
         transform.set(2, 2, -forwardZ);
-        transform.set(2, 3, (float) pos.z);
+        transform.set(2, 3, origin.relativeZ(cameraPos.z));
     }
 
     @Override

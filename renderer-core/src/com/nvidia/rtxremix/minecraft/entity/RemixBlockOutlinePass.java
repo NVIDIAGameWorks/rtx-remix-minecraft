@@ -10,6 +10,7 @@ import com.nvidia.rtxremix.MaterialInfo;
 import com.nvidia.rtxremix.MaterialInfoOpaqueEXT;
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.Transform;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
 import com.nvidia.rtxremix.minecraft.asset.RemixMaterialStore;
 import com.nvidia.rtxremix.minecraft.asset.RemixMesh;
@@ -42,14 +43,16 @@ public final class RemixBlockOutlinePass implements AutoCloseable {
     private static final long NO_INSTANCE_EXTENSION = 0L;
 
     private final RemixAPI api;
+    private final RenderOrigin renderOrigin;
     private final Transform instanceTransform = new Transform();
 
     private BlockOutlineSnapshot pendingOutline;
     private RemixMesh outlineMesh;
     private RemixMaterial outlineMaterial;
 
-    public RemixBlockOutlinePass(RemixAPI api) {
+    public RemixBlockOutlinePass(RemixAPI api, RenderOrigin renderOrigin) {
         this.api = api;
+        this.renderOrigin = renderOrigin;
     }
 
     /**
@@ -123,9 +126,9 @@ public final class RemixBlockOutlinePass implements AutoCloseable {
         RemixMeshStore.get().create(outlineMesh);
 
         instanceTransform.setTranslation(
-                (float) outline.cameraX(),
-                (float) outline.cameraY(),
-                (float) outline.cameraZ());
+                renderOrigin.relativeX(outline.cameraX()),
+                renderOrigin.relativeY(outline.cameraY()),
+                renderOrigin.relativeZ(outline.cameraZ()));
         api.drawInstance(
                 outlineMesh.getHandle(),
                 instanceTransform.matrix,

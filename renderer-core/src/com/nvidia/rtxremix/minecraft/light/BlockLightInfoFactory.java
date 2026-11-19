@@ -11,19 +11,28 @@ import com.nvidia.rtxremix.LightInfoDiskEXT;
 import com.nvidia.rtxremix.LightInfoLightShaping;
 import com.nvidia.rtxremix.LightInfoRectEXT;
 import com.nvidia.rtxremix.LightInfoSphereEXT;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 
 /** Builds native Remix light descriptions from canonical resolved lights. */
 public final class BlockLightInfoFactory {
     private BlockLightInfoFactory() {}
 
+    /** Builds the light with its world position made relative to {@code origin}. */
     public static LightInfo build(
-            LightEntry entry, float radianceR, float radianceG, float radianceB) {
+            LightEntry entry,
+            RenderOrigin origin,
+            float radianceR,
+            float radianceG,
+            float radianceB) {
+        float x = origin.relativeX(entry.x());
+        float y = origin.relativeY(entry.y());
+        float z = origin.relativeZ(entry.z());
         LightInfo.Builder builder = LightInfo.builder()
                 .radiance(radianceR, radianceG, radianceB);
         switch (entry.shape()) {
             case SPHERE:
                 LightInfoSphereEXT.Builder sphere = LightInfoSphereEXT.builder()
-                        .position(entry.x(), entry.y(), entry.z())
+                        .position(x, y, z)
                         .radius(entry.radius())
                         .volumetricRadianceScale(entry.volumetricRadianceScale());
                 if (entry.hasShaping()) {
@@ -33,7 +42,7 @@ public final class BlockLightInfoFactory {
             case CYLINDER:
                 return builder
                         .cylinderExt(LightInfoCylinderEXT.builder()
-                                .position(entry.x(), entry.y(), entry.z())
+                                .position(x, y, z)
                                 .radius(entry.radius())
                                 .axis(entry.axisX(), entry.axisY(), entry.axisZ())
                                 .axisLength(entry.axisLength())
@@ -43,7 +52,7 @@ public final class BlockLightInfoFactory {
             case RECT:
                 return builder
                         .rectExt(LightInfoRectEXT.builder()
-                                .position(entry.x(), entry.y(), entry.z())
+                                .position(x, y, z)
                                 .xAxis(entry.xAxisX(), entry.xAxisY(), entry.xAxisZ())
                                 .xSize(entry.xSize())
                                 .yAxis(entry.yAxisX(), entry.yAxisY(), entry.yAxisZ())
@@ -58,7 +67,7 @@ public final class BlockLightInfoFactory {
             case DISK:
                 return builder
                         .diskExt(LightInfoDiskEXT.builder()
-                                .position(entry.x(), entry.y(), entry.z())
+                                .position(x, y, z)
                                 .xAxis(entry.xAxisX(), entry.xAxisY(), entry.xAxisZ())
                                 .xRadius(entry.xSize())
                                 .yAxis(entry.yAxisX(), entry.yAxisY(), entry.yAxisZ())

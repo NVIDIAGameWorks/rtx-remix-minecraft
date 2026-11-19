@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.entity;
 
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 import com.nvidia.rtxremix.minecraft.texture.ParticleAtlasManager;
 import com.nvidia.rtxremix.minecraft.texture.LabPBRConverter;
@@ -729,6 +730,7 @@ public class RemixEntitySubmitter {
     private final ParticleAtlasManager particleAtlasManager;
     private final EntityTextureSource textureSource;
     private final EntitySubmissionAdapter submissionAdapter;
+    private final RenderOrigin renderOrigin;
 
     private static final class EntityTextureSet {
         RemixTexture albedo;
@@ -803,17 +805,20 @@ public class RemixEntitySubmitter {
     /**
      * @param particleAtlasManager owner of the particle atlas material, which the
      *                             held-item flame layer borrows
+     * @param renderOrigin         origin that owner roots are submitted relative to
      */
     public RemixEntitySubmitter(
             RemixAPI api,
             ParticleAtlasManager particleAtlasManager,
             EntityTextureSource textureSource,
-            EntitySubmissionAdapter submissionAdapter) {
+            EntitySubmissionAdapter submissionAdapter,
+            RenderOrigin renderOrigin) {
         this.api = api;
         this.particleAtlasManager = particleAtlasManager;
         this.textureSource = Objects.requireNonNull(textureSource, "textureSource");
         this.submissionAdapter =
                 Objects.requireNonNull(submissionAdapter, "submissionAdapter");
+        this.renderOrigin = Objects.requireNonNull(renderOrigin, "renderOrigin");
         this.rebuildScratch = submissionAdapter.createGeometryScratch();
         activeSubmitter = this;
     }
@@ -2968,7 +2973,8 @@ public class RemixEntitySubmitter {
     }
 
     private Transform buildWorldTransform(double x, double y, double z) {
-        reusableWorldTransform.setTranslation((float) x, (float) y, (float) z);
+        reusableWorldTransform.setTranslation(
+                renderOrigin.relativeX(x), renderOrigin.relativeY(y), renderOrigin.relativeZ(z));
         return reusableWorldTransform;
     }
 

@@ -6,6 +6,7 @@ package com.nvidia.rtxremix.minecraft.cloud;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.nvidia.rtxremix.RemixAPI;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import java.io.IOException;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
@@ -24,8 +25,8 @@ public final class MinecraftCloudCapture implements CloudRenderer.VanillaCloudMa
     private ClientLevel currentWorld;
     private long worldSession;
 
-    public MinecraftCloudCapture(RemixAPI api) {
-        renderer = new CloudRenderer(api, this);
+    public MinecraftCloudCapture(RemixAPI api, RenderOrigin renderOrigin) {
+        renderer = new CloudRenderer(api, this, renderOrigin);
     }
 
     public CloudRenderer renderer() {

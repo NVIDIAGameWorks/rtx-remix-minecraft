@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CloudRendererTest {
     @Test
     void defaultsToVanillaClouds() {
-        assertFalse(new CloudRenderer(null, null).isProceduralClouds());
+        assertFalse(new CloudRenderer(null, null, null).isProceduralClouds());
     }
 
     @Test
@@ -58,7 +58,7 @@ class CloudRendererTest {
 
     @Test
     void paletteFailureFallsBackToVanillaUntilCleanupResetsIt() {
-        CloudRenderer renderer = new CloudRenderer(null, null);
+        CloudRenderer renderer = new CloudRenderer(null, null, null);
         renderer.setProceduralClouds(true);
         long failedEpoch = renderer.paletteGenerationEpoch();
 
@@ -78,7 +78,7 @@ class CloudRendererTest {
 
     @Test
     void vanillaFailureFallsBackUntilChunkInvalidationResetsIt() {
-        CloudRenderer renderer = new CloudRenderer(null, null);
+        CloudRenderer renderer = new CloudRenderer(null, null, null);
         renderer.setProceduralClouds(false);
         long failedEpoch = renderer.vanillaGenerationEpoch();
 
@@ -100,7 +100,7 @@ class CloudRendererTest {
         RuntimeException creationFailure = new IllegalStateException("mesh creation failed");
 
         CloudRenderer procedural = new CloudRenderer(
-                null, null, (vertices, indices) -> {
+                null, null, null, (vertices, indices) -> {
                     throw creationFailure;
                 });
         procedural.setProceduralClouds(true);
@@ -118,7 +118,7 @@ class CloudRendererTest {
                 new CloudRenderer.CompletedPaletteGeneration(paletteEpoch)));
 
         CloudRenderer vanilla = new CloudRenderer(
-                null, null, (vertices, indices) -> {
+                null, null, null, (vertices, indices) -> {
                     throw creationFailure;
                 });
         vanilla.setProceduralClouds(false);

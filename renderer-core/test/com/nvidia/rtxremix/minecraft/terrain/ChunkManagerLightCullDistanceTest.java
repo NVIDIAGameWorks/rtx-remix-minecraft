@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.core.terrain.TerrainMaterialSet;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.asset.RemixLight;
 import com.nvidia.rtxremix.minecraft.light.LightEntry;
 import java.lang.reflect.Field;
@@ -132,7 +133,7 @@ class ChunkManagerLightCullDistanceTest {
     }
 
     private static ChunkManager manager() {
-        return new ChunkManager(new TestHost());
+        return new ChunkManager(new TestHost(), new RenderOrigin());
     }
 
     private static final class TestHost implements ChunkManager.Host {

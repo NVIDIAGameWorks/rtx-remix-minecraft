@@ -89,10 +89,11 @@ Flat item cards use rectangles of opaque texels instead of two full faces.
 The runtime resumes a ray after a transparent texel from an origin displaced
 by a few floating-point units along the normal. A surface within that offset,
 such as a held flame crossing the card, can be skipped and show a hairline of
-background. The offset grows with world-position magnitude, and the view-model
-rig is scaled by `RemixFirstPersonPass.VIEW_MODEL_SCALE`. Compare near the
-origin and thousands of blocks away before attributing a distance-dependent
-artifact to capture. Sprites exceeding
+background. The offset grows with the magnitude of the submitted position,
+which is relative to `RenderOrigin`, and the view-model rig is scaled by
+`RemixFirstPersonPass.VIEW_MODEL_SCALE`. Compare near the render origin and
+thousands of blocks from it, or with `-Drtxremix.renderOrigin=false`, before
+attributing a distance-dependent artifact to capture. Sprites exceeding
 `RemixCapturingConsumer.MAX_CARD_FACE_RECTS` retain full faces and their alpha
 relaunch behavior.
 

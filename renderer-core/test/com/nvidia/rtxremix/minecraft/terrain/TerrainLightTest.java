@@ -19,6 +19,12 @@ class TerrainLightTest {
         return torch;
     }
 
+    private static TerrainLight farTorch() {
+        TerrainLight torch = new TerrainLight(new RemixLight(null, null));
+        torch.place(30_000_000.5, 64.5, -30_000_000.5, LightPower.torchReference());
+        return torch;
+    }
+
     private static float threshold(int reachBlocks) {
         return TerrainLight.thresholdFor(reachBlocks, LightPower.torchReference());
     }
@@ -28,6 +34,14 @@ class TerrainLightTest {
         float threshold = threshold(48);
         assertTrue(torchAtOrigin().shouldDraw(47, 0, 0, threshold, 1));
         assertFalse(torchAtOrigin().shouldDraw(60, 0, 0, threshold, 1));
+    }
+
+    @Test
+    void theReachIsMeasuredFromTheExactPositionFarFromTheWorldsZero() {
+        float threshold = threshold(48);
+        // 47.9 blocks away. A float holds the light's x here only to the nearest 2 blocks.
+        assertTrue(farTorch().shouldDraw(30_000_048.4, 64.5, -30_000_000.5, threshold, 1));
+        assertFalse(farTorch().shouldDraw(30_000_049.0, 64.5, -30_000_000.5, threshold, 1));
     }
 
     @Test

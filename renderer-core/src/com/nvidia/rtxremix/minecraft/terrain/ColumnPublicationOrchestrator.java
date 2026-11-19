@@ -13,6 +13,7 @@ import com.nvidia.rtxremix.core.terrain.TerrainMaterialSet;
 import com.nvidia.rtxremix.core.terrain.TerrainProfile;
 import com.nvidia.rtxremix.core.terrain.TerrainSectionData;
 import com.nvidia.rtxremix.core.terrain.TerrainSectionSnapshot;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstance;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstanceStore;
 import com.nvidia.rtxremix.minecraft.asset.RemixMesh;
@@ -59,6 +60,7 @@ public final class ColumnPublicationOrchestrator {
     private static final int DIAGNOSTICS_REFRESH_FRAMES = 8;
 
     private final TerrainState terrain;
+    private final RenderOrigin renderOrigin;
     private final BlockMeshBuilder meshBuilder;
     private final Reporter reporter;
     private final LongObjectMap<ColumnRenderState> renderColumns =
@@ -82,17 +84,23 @@ public final class ColumnPublicationOrchestrator {
     private int diagnosticsRefreshCountdown;
     private Diagnostics diagnostics = Diagnostics.EMPTY;
 
-    public ColumnPublicationOrchestrator(TerrainState terrain) {
-        this(terrain, new BlockMeshBuilder(), Reporter.NONE);
+    public ColumnPublicationOrchestrator(TerrainState terrain, RenderOrigin renderOrigin) {
+        this(terrain, renderOrigin, new BlockMeshBuilder(), Reporter.NONE);
     }
 
-    public ColumnPublicationOrchestrator(TerrainState terrain, Reporter reporter) {
-        this(terrain, new BlockMeshBuilder(), reporter);
+    /** @param renderOrigin origin that every page instance is submitted relative to */
+    public ColumnPublicationOrchestrator(
+            TerrainState terrain, RenderOrigin renderOrigin, Reporter reporter) {
+        this(terrain, renderOrigin, new BlockMeshBuilder(), reporter);
     }
 
     ColumnPublicationOrchestrator(
-            TerrainState terrain, BlockMeshBuilder meshBuilder, Reporter reporter) {
+            TerrainState terrain,
+            RenderOrigin renderOrigin,
+            BlockMeshBuilder meshBuilder,
+            Reporter reporter) {
         this.terrain = terrain;
+        this.renderOrigin = renderOrigin;
         this.meshBuilder = meshBuilder;
         this.reporter = reporter == null ? Reporter.NONE : reporter;
         final AtomicInteger threadNumber = new AtomicInteger();
@@ -401,14 +409,13 @@ public final class ColumnPublicationOrchestrator {
                 }
                 pages[pageIndex] = null;
                 instance = new RemixInstance(mesh)
-                        .setTransform(columnTransform(result.owner.cx, result.owner.cz))
                         .setCategoryFlags(categoryFlags | InstanceCategoryBit.HIDDEN)
                         .setBlendExt(blendExtForCategory(category))
                         .setDoubleSided(true);
                 try (TerrainProfile.Scope scope = TerrainProfile.begin("createInstance")) {
                     scope.meshCategory(category);
                     RemixInstanceStore.get().create(instance);
-                    instance.drawFast(api);
+                    submitPage(result.owner, instance, api);
                     nativeCallStats.instanceAdded();
                 }
                 cursor.installedPages.add(
@@ -447,7 +454,7 @@ public final class ColumnPublicationOrchestrator {
         try (TerrainProfile.Scope scope = TerrainProfile.begin("activateTerrainPage")) {
             scope.meshCategory(page.category);
             page.instance.setCategoryFlags(page.categoryFlags);
-            page.instance.drawFast(api);
+            submitPage(cursor.result.owner, page.instance, api);
         } catch (RuntimeException failure) {
             reporter.error(
                     "Native terrain activation failed for category " + page.category, failure);
@@ -466,7 +473,7 @@ public final class ColumnPublicationOrchestrator {
         try (TerrainProfile.Scope scope = TerrainProfile.begin("hideTerrainPage")) {
             scope.meshCategory(page.category);
             page.instance.setCategoryFlags(page.categoryFlags | InstanceCategoryBit.HIDDEN);
-            page.instance.drawFast(api);
+            submitPage(cursor.result.owner, page.instance, api);
             cursor.nextActivation--;
         } catch (RuntimeException failure) {
             reporter.error(
@@ -521,7 +528,7 @@ public final class ColumnPublicationOrchestrator {
             for (int i = 0; i < state.activePages.size(); i++) {
                 RemixInstance instance = state.activePages.get(i).instance;
                 if (instance != null && !instance.isDeletedFast()) {
-                    instance.drawFast(api);
+                    submitPage(state, instance, api);
                     drawCalls++;
                 }
             }
@@ -851,16 +858,29 @@ public final class ColumnPublicationOrchestrator {
         }
     }
 
-    private static Transform columnTransform(int cx, int cz) {
-        Transform transform = Transform.identity();
-        transform.setTranslation(cx * 16f, 0f, cz * 16f);
-        return transform;
+    /**
+     * Submits a terrain page with its column's translation relative to the current
+     * render origin, derived from the column coordinates at every submit. Page meshes
+     * are column-local in X and Z and hold world Y.
+     */
+    private void submitPage(ColumnRenderState column, RemixInstance instance, RemixAPI api) {
+        column.pageTransform.setTranslation(
+                renderOrigin.relativeX(column.cx * 16.0),
+                renderOrigin.relativeY(0.0),
+                renderOrigin.relativeZ(column.cz * 16.0));
+        instance.setTransform(column.pageTransform);
+        instance.drawFast(api);
     }
 
     private static final class ColumnRenderState {
         final long key;
         final int cx;
         final int cz;
+        /**
+         * Shared by every page instance of this column and set by
+         * {@link ColumnPublicationOrchestrator#submitPage}.
+         */
+        final Transform pageTransform = Transform.identity();
         final List<InstalledMeshPage> activePages = new ArrayList<InstalledMeshPage>();
         final int[] categoryFingerprints = new int[TerrainCategory.COUNT];
         int generation;
