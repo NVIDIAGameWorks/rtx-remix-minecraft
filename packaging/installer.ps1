@@ -322,8 +322,8 @@ $script:PRISM_REFUSED_JVM_ARG = '-XX:PermSize=|-Xm[sx]|-XX-MaxHeapSize|-XX:Initi
 $script:PRISM_INSTALLER_RECORD = 'rtx-remix-installer.json'
 $script:PRISM_INSTALLER_RECORD_KEYS = @('JvmArgs', 'OverrideMemory', 'MinMemAlloc', 'MaxMemAlloc')
 
-# Resolve the directory the script lives in (used to find the sibling mods/
-# staged by the dist archive).
+# Resolve the directory the script lives in (used to find the sibling
+# components/ staged by the dist archive).
 $script:SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 # Loader-independent code reads the manifest-backed catalog. Providers contain
@@ -394,23 +394,22 @@ function Get-PackagedVersionRoot {
         [Parameter(Mandatory)] [pscustomobject]$VersionState,
         [int]$DeclaredVersionCount
     )
-    $versionedRoot = Join-Path $script:SCRIPT_DIR "mods\$VersionId"
+    $versionedRoot = Join-Path $script:SCRIPT_DIR "components\$VersionId"
     if (Test-Path -LiteralPath $versionedRoot -PathType Container) {
         $hasLoaderSubtree = @($VersionState.loaders.PSObject.Properties | Where-Object {
             Test-Path -LiteralPath (Join-Path $versionedRoot $_.Name) -PathType Container
         }).Count -gt 0
-        if ($hasLoaderSubtree) { return "mods\$VersionId" }
+        if ($hasLoaderSubtree) { return "components\$VersionId" }
     }
-    # Current single-target release archives use mods/<loader>. Keep that
-    # layout compatible while reserving mods/<version>/<loader> for archives
-    # that carry more than one Minecraft version.
-    $directRoot = Join-Path $script:SCRIPT_DIR 'mods'
+    # Current single-target release archives use components/<loader>, while
+    # components/<version>/<loader> is reserved for multi-version archives.
+    $directRoot = Join-Path $script:SCRIPT_DIR 'components'
     $directLoaderDirectories = @($VersionState.loaders.PSObject.Properties | ForEach-Object {
         $path = Join-Path $directRoot $_.Name
         if (Test-Path -LiteralPath $path -PathType Container) { $path }
     })
     if ($DeclaredVersionCount -eq 1 -and $directLoaderDirectories.Count -gt 0) {
-        return 'mods'
+        return 'components'
     }
     # A release workflow selects one version at a time while staging the full
     # multi-version manifest. Identify that direct-layout target from the
@@ -420,7 +419,7 @@ function Get-PackagedVersionRoot {
         @(Get-ChildItem -LiteralPath $_ -File -Filter $versionPattern -ErrorAction SilentlyContinue).Count -gt 0
     }).Count -gt 0
     if ($hasVersionedJar) {
-        return 'mods'
+        return 'components'
     }
     return $null
 }
@@ -493,7 +492,7 @@ function New-LoaderCatalog {
             throw "project-state.json loaders '$($installedJars[$installedJar.ToLowerInvariant()])' and '$id' for Minecraft $VersionId declare the same installedJar '$installedJar'."
         }
         $installedJars[$installedJar.ToLowerInvariant()] = $id
-        foreach ($objectField in @('developmentArtifact', 'gradle', 'prism', 'loader')) {
+        foreach ($objectField in @('developmentArtifact', 'packagedArtifact', 'gradle', 'prism', 'loader')) {
             if (-not $declaration.PSObject.Properties[$objectField] -or
                 $declaration.$objectField -isnot [pscustomobject]) {
                 throw "project-state.json field '$loaderPath.$objectField' must be an object."
@@ -502,6 +501,9 @@ function New-LoaderCatalog {
         foreach ($field in @('directory', 'pattern')) {
             if ([string]::IsNullOrWhiteSpace([string]$declaration.developmentArtifact.$field)) {
                 throw "project-state.json field '$loaderPath.developmentArtifact.$field' must be a non-empty string."
+            }
+            if ([string]::IsNullOrWhiteSpace([string]$declaration.packagedArtifact.$field)) {
+                throw "project-state.json field '$loaderPath.packagedArtifact.$field' must be a non-empty string."
             }
         }
         foreach ($field in @('build', 'test', 'package')) {
@@ -549,6 +551,7 @@ function New-LoaderCatalog {
         $entry.Module = [string]$declaration.module
         $entry.DevelopmentArtifactDirectory = [string]$declaration.developmentArtifact.directory
         $entry.DevelopmentArtifactPattern = [string]$declaration.developmentArtifact.pattern
+        $entry.PackagedArtifactPattern = [string]$declaration.packagedArtifact.pattern
         $entry.InstalledJar = $installedJar
         $entry.BuiltInResourcePack = [string]$declaration.builtinResourcePack
         $entry.PrismUid = [string]$declaration.prism.uid
@@ -587,7 +590,7 @@ function Set-MinecraftVersion {
         throw "Unknown Minecraft version '$VersionId'. Supported versions: $($script:AVAILABLE_MINECRAFT_VERSIONS -join '|')."
     }
     if ($script:AVAILABLE_MINECRAFT_VERSIONS -cnotcontains $VersionId) {
-        throw "Minecraft $VersionId is declared but this release has no staged mods subtree for it."
+        throw "Minecraft $VersionId is declared but this release has no staged components subtree for it."
     }
     $selected = $script:PROJECT_CATALOG[$VersionId]
     $minecraft = $selected.State.minecraft
@@ -637,10 +640,19 @@ function Initialize-LoaderCatalog {
         throw "project-state.json schema must be 'multi-version/v1', got '$($manifest.schema)'."
     }
     if ($manifest.mod -isnot [pscustomobject] -or
+        [string]::IsNullOrWhiteSpace([string]$manifest.mod.id) -or
         [string]::IsNullOrWhiteSpace([string]$manifest.mod.version)) {
-        throw "project-state.json field 'mod.version' must be a non-empty string."
+        throw "project-state.json fields 'mod.id' and 'mod.version' must be non-empty strings."
     }
+    $script:MOD_ID = [string]$manifest.mod.id
     $script:APP_VERSION = [string]$manifest.mod.version
+    $architectures = @($manifest.architectures)
+    if ($architectures.Count -eq 0 -or
+        @($architectures | Select-Object -Unique).Count -ne $architectures.Count -or
+        @($architectures | Where-Object { $_ -notin @('win64', 'arm64') }).Count -ne 0) {
+        throw "project-state.json architectures must contain unique win64/arm64 values."
+    }
+    $script:ARCHITECTURES = $architectures
     if (-not $manifest.PSObject.Properties['versions'] -or
         $manifest.versions -isnot [pscustomobject] -or
         $manifest.versions.PSObject.Properties.Count -eq 0) {
@@ -664,11 +676,11 @@ function Initialize-LoaderCatalog {
         $artifactRoot = Get-PackagedVersionRoot -VersionId $versionId `
             -VersionState $property.Value -DeclaredVersionCount $versionProperties.Count
         if (-not $isReleaseBundle) {
-            $artifactRoot = if ($versionProperties.Count -eq 1) { 'mods' } else { "mods\$versionId" }
+            $artifactRoot = if ($versionProperties.Count -eq 1) { 'components' } else { "components\$versionId" }
         } elseif ($artifactRoot) {
             $available += $versionId
         }
-        $catalogArtifactRoot = if ($artifactRoot) { $artifactRoot } else { "mods\$versionId" }
+        $catalogArtifactRoot = if ($artifactRoot) { $artifactRoot } else { "components\$versionId" }
         $catalog[$versionId] = New-LoaderCatalog -VersionId $versionId `
             -VersionState $property.Value -ArtifactRoot $catalogArtifactRoot
     }
@@ -676,7 +688,7 @@ function Initialize-LoaderCatalog {
         $available = @($versionProperties | ForEach-Object { $_.Name })
     }
     if ($available.Count -eq 0) {
-        throw "This release has no staged mods subtree for any declared Minecraft version."
+        throw "This release has no staged components subtree for any declared Minecraft version."
     }
     $script:PROJECT_STATE_PATH = $manifestPath
     $script:PROJECT_CATALOG = $catalog
@@ -709,6 +721,16 @@ function Get-ModArtifactLoader {
     foreach ($loader in $script:LOADER_CATALOG.Values) {
         if ($FileName -eq $loader.InstalledJar) { return $loader.DisplayName }
     }
+    foreach ($loader in $script:LOADER_CATALOG.Values) {
+        $published = [regex]::Escape($loader.PackagedArtifactPattern)
+        $published = $published.Replace([regex]::Escape('{modVersion}'), '.+')
+        $published = $published.Replace([regex]::Escape('{minecraftVersion}'), '.+')
+        $architecturePattern = '(?:' +
+            (($script:ARCHITECTURES | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+        $published = $published.Replace([regex]::Escape('{architecture}'), $architecturePattern)
+        $published = "^${published}$"
+        if ($FileName -match $published) { return $loader.DisplayName }
+    }
     # Recognize pre-manifest versioned installs for upgrades and uninstall.
     # Loader-qualified artifacts must be checked before Fabric's historical
     # neutral name, which otherwise also matches Forge and NeoForge.
@@ -727,7 +749,7 @@ function Get-ModArtifactLoader {
 # Focused installer harnesses dot-source the body without executing the entry
 # point, and must exercise the same catalog validation as a real run.
 Initialize-LoaderCatalog -PreferredMinecraftVersion $MinecraftVersion
-# What the detected state shows as the packaged mod when mods\ holds more than
+# What the detected state shows as the packaged mod when components\ holds more than
 # one, usually because a newer download was extracted over an older one.
 $script:AMBIGUOUS_MOD_PACKAGE = '(more than one mod JAR)'
 
@@ -1483,7 +1505,7 @@ function Get-InstalledModVersion {
 
 function Get-DistModJar {
     param([Parameter(Mandatory)] [string]$ModLoader)
-    # Locate THE runtime mod JAR in dist/mods/<loader>/. Excludes classifier variants
+    # Locate THE thin mod component in dist/components/<loader>/. Excludes classifier variants
     # (-sources, -dev, -javadoc). Fails loudly if ambiguous so a bad dist
     # archive can't silently install the wrong artifact.
     $provider = Get-LoaderProvider -ModLoader $ModLoader
@@ -1904,8 +1926,8 @@ function Get-InstallStatus {
         'upgrade'   : installed somewhere, version differs from package
         'repair'    : installed somewhere, version equals package (exact
                       filename match incl. timestamp + git hash)
-        'no-package': we can't tell because dist/mods/ is empty
-        'ambiguous-package': dist/mods/ holds more than one mod JAR
+        'no-package': we can't tell because dist/components/ is empty
+        'ambiguous-package': dist/components/ holds more than one component JAR
       When the user has BOTH launchers with different versions, 'upgrade'
       takes precedence over 'repair'.
     #>
@@ -2030,7 +2052,7 @@ function Write-DetectedStateBlock {
             Write-Host "$(_fmtKey "$loader package:")$pkgShown"
         }
     } else {
-        $pkgShown = if ($State.ModPackage) { $State.ModPackage } else { "$($script:C_YELLOW)no dist JAR in $(Join-Path $script:SCRIPT_DIR 'mods')$($script:C_RESET)" }
+        $pkgShown = if ($State.ModPackage) { $State.ModPackage } else { "$($script:C_YELLOW)no component JAR in $(Join-Path $script:SCRIPT_DIR 'components')$($script:C_RESET)" }
         Write-Host "$(_fmtKey 'Mod package:')$pkgShown"
     }
     if ($State.ModInstalled.Count -eq 0) {
@@ -3455,6 +3477,51 @@ function Set-MsLauncherProfileName {
     Write-Info "Renamed Microsoft launcher profile to '$($provider.MicrosoftProfileName)'."
 }
 
+function Test-ModInstallPayload {
+    param([Parameter(Mandatory)] [string]$ModLoader)
+    $provider = Get-LoaderProvider -ModLoader $ModLoader
+    $component = Get-DistModJar -ModLoader $ModLoader
+    if (-not $component) {
+        throw "No $ModLoader rtx-remix-renderer JAR found in $(Join-Path $script:SCRIPT_DIR $provider.ArtifactDirectory)"
+    }
+    $runtimeArch = if (Test-HostIsArm64) { 'arm64' } else { 'win64' }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($component)
+    try {
+        if ($null -ne $archive.GetEntry("native/remix-sdk-$runtimeArch/d3d9.dll")) { return }
+        $bundledRuntimeArches = @(
+            $archive.Entries |
+                ForEach-Object {
+                    if ($_.FullName -match '^native/remix-sdk-([^/]+)/') { $Matches[1] }
+                } |
+                Sort-Object -Unique
+        )
+    } finally {
+        $archive.Dispose()
+    }
+    if ($bundledRuntimeArches.Count -ne 0) {
+        throw "The selected $ModLoader JAR contains a runtime for $($bundledRuntimeArches -join ', '), but this host requires $runtimeArch."
+    }
+
+    $runtimeRoot = Join-Path $script:SCRIPT_DIR 'runtime'
+    foreach ($relative in @(
+        "native\remix-sdk-$runtimeArch\d3d9.dll",
+        "native\remix-sdk-$runtimeArch\remixbridge.dll",
+        'native\rtx.conf',
+        'native\textures\overcast_thunderstorm_bc6u.dds'
+    )) {
+        if (-not (Test-Path -LiteralPath (Join-Path $runtimeRoot $relative) -PathType Leaf)) {
+            throw "The installer runtime is missing $($relative.Replace('\', '/'))."
+        }
+    }
+    $licenses = Join-Path $runtimeRoot 'packaging\licenses'
+    if (-not (Test-Path -LiteralPath $licenses -PathType Container) -or
+        @(Get-ChildItem -LiteralPath $licenses -File -Recurse -ErrorAction SilentlyContinue).Count -eq 0) {
+        throw 'The installer runtime has no packaged license files.'
+    }
+}
+
 function Install-ModFiles {
     param([string]$McDir, [Parameter(Mandatory)] [string]$ModLoader)
     $provider = Get-LoaderProvider -ModLoader $ModLoader
@@ -3466,6 +3533,120 @@ function Install-ModFiles {
     # must not turn an upgrade into a destructive failure.
     $newJar = Get-DistModJar -ModLoader $ModLoader
     if (-not $newJar) { throw "No $ModLoader rtx-remix-renderer JAR found in $(Join-Path $script:SCRIPT_DIR $provider.ArtifactDirectory)" }
+    $runtimeArch = if (Test-HostIsArm64) { 'arm64' } else { 'win64' }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $sourceArchive = [IO.Compression.ZipFile]::OpenRead($newJar)
+    try {
+        $runtimeEntry = "native/remix-sdk-$runtimeArch/d3d9.dll"
+        $isSelfContained = $null -ne $sourceArchive.GetEntry($runtimeEntry)
+        $bundledRuntimeArches = @(
+            $sourceArchive.Entries |
+                ForEach-Object {
+                    if ($_.FullName -match '^native/remix-sdk-([^/]+)/') { $Matches[1] }
+                } |
+                Sort-Object -Unique
+        )
+    } finally {
+        $sourceArchive.Dispose()
+    }
+    if (-not $isSelfContained -and $bundledRuntimeArches.Count -ne 0) {
+        throw "The selected $ModLoader JAR contains a runtime for $($bundledRuntimeArches -join ', '), but this host requires $runtimeArch."
+    }
+    if (-not $isSelfContained) {
+        $assemblyTimer = [Diagnostics.Stopwatch]::StartNew()
+        Write-Info 'Hold on while the installer assembles the optimized mod JAR; this can take about a minute.'
+        $runtimeRoot = Join-Path $script:SCRIPT_DIR 'runtime'
+        $selectedSdk = Join-Path $runtimeRoot "native\remix-sdk-$runtimeArch"
+        if (-not (Test-Path -LiteralPath (Join-Path $selectedSdk 'd3d9.dll') -PathType Leaf)) {
+            throw "The installer runtime is missing native/remix-sdk-$runtimeArch/d3d9.dll."
+        }
+        $assembledJar = New-SessionTempPath "$($provider.Id)-$runtimeArch.jar"
+        $outputStream = [IO.File]::Open(
+            $assembledJar,
+            [IO.FileMode]::Create,
+            [IO.FileAccess]::ReadWrite,
+            [IO.FileShare]::None)
+        try {
+            $outputArchive = [IO.Compression.ZipArchive]::new(
+                $outputStream,
+                [IO.Compression.ZipArchiveMode]::Create,
+                $false)
+            try {
+                $names = @{}
+                $thinArchive = [IO.Compression.ZipFile]::OpenRead($newJar)
+                try {
+                    foreach ($entry in $thinArchive.Entries) {
+                        if (-not $entry.Name) { continue }
+                        if ($names.ContainsKey($entry.FullName)) {
+                            throw "The $ModLoader component contains duplicate JAR entry '$($entry.FullName)'."
+                        }
+                        $names[$entry.FullName] = $true
+                        $targetEntry = $outputArchive.CreateEntry(
+                            $entry.FullName,
+                            [IO.Compression.CompressionLevel]::Optimal)
+                        $sourceStream = $entry.Open()
+                        $output = $targetEntry.Open()
+                        try { $sourceStream.CopyTo($output) } finally {
+                            $output.Dispose()
+                            $sourceStream.Dispose()
+                        }
+                    }
+                } finally {
+                    $thinArchive.Dispose()
+                }
+
+                $runtimeFiles = @(
+                    Get-ChildItem -LiteralPath (Join-Path $runtimeRoot 'native') -File -Recurse |
+                        Where-Object {
+                            $relative = $_.FullName.Substring($runtimeRoot.Length + 1).Replace('\', '/')
+                            -not $relative.StartsWith('native/remix-sdk-') -or
+                                $relative.StartsWith("native/remix-sdk-$runtimeArch/")
+                        }
+                    Get-ChildItem -LiteralPath (Join-Path $runtimeRoot 'packaging\licenses') -File -Recurse
+                )
+                foreach ($file in $runtimeFiles) {
+                    $entryName = $file.FullName.Substring($runtimeRoot.Length + 1).Replace('\', '/')
+                    if ($names.ContainsKey($entryName)) {
+                        throw "Installer component collision at JAR entry '$entryName'."
+                    }
+                    $names[$entryName] = $true
+                    $targetEntry = $outputArchive.CreateEntry(
+                        $entryName,
+                        [IO.Compression.CompressionLevel]::Optimal)
+                    $sourceStream = [IO.File]::OpenRead($file.FullName)
+                    $output = $targetEntry.Open()
+                    try { $sourceStream.CopyTo($output) } finally {
+                        $output.Dispose()
+                        $sourceStream.Dispose()
+                    }
+                }
+            } finally {
+                $outputArchive.Dispose()
+            }
+        } finally {
+            $outputStream.Dispose()
+        }
+        $assembledArchive = [IO.Compression.ZipFile]::OpenRead($assembledJar)
+        try {
+            foreach ($required in @(
+                'META-INF/MANIFEST.MF',
+                "native/remix-sdk-$runtimeArch/d3d9.dll",
+                "native/remix-sdk-$runtimeArch/remixbridge.dll",
+                'native/rtx.conf',
+                'rtx-remix-shipped-payload.sha256'
+            )) {
+                if ($null -eq $assembledArchive.GetEntry($required)) {
+                    throw "Assembled $ModLoader JAR is missing '$required'."
+                }
+            }
+        } finally {
+            $assembledArchive.Dispose()
+        }
+        $newJar = $assembledJar
+        $assemblyTimer.Stop()
+        Write-Info "Finished assembling the mod JAR in $([Math]::Round($assemblyTimer.Elapsed.TotalSeconds, 1)) seconds."
+    }
 
     # Stage beside the target. Keep every working old JAR until the new JAR and
     # loader-specific resource-pack migration both succeed.
@@ -4168,10 +4349,7 @@ function Invoke-InstallOrUpgrade {
         Write-Step 'Selecting mod loader'
         $selectedLoader = Select-ModLoader -Preferred $PreferredModLoader -Unattended:$Unattended -Mode $Mode -Launcher $launcher -DetectedState $detected
         Write-Info "Using mod loader: $($script:C_BOLD)$selectedLoader$($script:C_RESET)"
-        if (-not (Get-DistModJar -ModLoader $selectedLoader)) {
-            $artifactDirectory = (Get-LoaderProvider -ModLoader $selectedLoader).ArtifactDirectory
-            throw "No $selectedLoader rtx-remix-renderer JAR found in $(Join-Path $script:SCRIPT_DIR $artifactDirectory)"
-        }
+        Test-ModInstallPayload -ModLoader $selectedLoader
         if ($launcher -eq 'Microsoft' -and -not $Unattended) { Wait-MinecraftLauncherClosed }
 
         # Java handling matrix (same as install.bat original):
@@ -4206,7 +4384,7 @@ function Invoke-InstallOrUpgrade {
             Write-Step 'Configuring loader dependencies'
             Install-LoaderCompanions -McDir $mcDir -Launcher $launcher -ModLoader $selectedLoader
 
-            Write-Step 'Installing mod files'
+            Write-Step 'Assembling and installing mod files (this can take about a minute)'
             Install-ModFiles -McDir $mcDir -ModLoader $selectedLoader
             $script:ModFilesCopied = $true
         } catch {
@@ -4920,8 +5098,8 @@ function Show-MainMenu {
         'install'    { "Ready to $($script:C_BOLD)install$($script:C_RESET); no existing mod detected." }
         'upgrade'    { "An $($script:C_BOLD)upgrade$($script:C_RESET) is available; installed version differs from package." }
         'repair'     { "Package version matches installed version; pick $($script:C_BOLD)Repair$($script:C_RESET) to reinstall packaged files." }
-        'no-package' { "$($script:C_YELLOW)No package mod JAR found in $(Join-Path $script:SCRIPT_DIR 'mods'); Install/Upgrade/Repair will fail until a dist archive is present.$($script:C_RESET)" }
-        'ambiguous-package' { "$($script:C_YELLOW)More than one mod JAR is in $(Join-Path $script:SCRIPT_DIR 'mods'). Extract the download into an empty folder and run the installer again.$($script:C_RESET)" }
+        'no-package' { "$($script:C_YELLOW)No component JAR found in $(Join-Path $script:SCRIPT_DIR 'components'); Install/Upgrade/Repair will fail until a release archive is present.$($script:C_RESET)" }
+        'ambiguous-package' { "$($script:C_YELLOW)More than one component JAR is in $(Join-Path $script:SCRIPT_DIR 'components'). Extract the download into an empty folder and run the installer again.$($script:C_RESET)" }
         default      { '' }
     }
     # Install, Upgrade and Repair all need exactly one packaged mod JAR.
@@ -4952,8 +5130,8 @@ function Show-MainMenu {
         'install'    { 'fresh install' }
         'upgrade'    { "update to $($state.ModPackage)" }
         'repair'     { 'reinstall the matching version' }
-        'no-package' { 'no mod JAR in dist/mods/' }
-        'ambiguous-package' { 'more than one mod JAR in mods\' }
+        'no-package' { 'no mod component in dist/components/' }
+        'ambiguous-package' { 'more than one mod component in components\' }
         default      { '' }
     }
 
