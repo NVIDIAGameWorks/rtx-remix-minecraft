@@ -171,13 +171,14 @@ class CanonicalArchitectureTest {
     void releaseTasksStageEveryManifestLoaderWithoutHardcodedLoaderIds() {
         String rootBuild = read(ROOT.resolve("build.gradle"));
         assertTrue(rootBuild.contains(
-                "dependsOn declaredLoaders.collect { \"${it.projectPath}:verifyPackageJar\" }"));
-        assertTrue(rootBuild.contains("into \"mods/${loader.id}\""));
-        assertTrue(rootBuild.contains("from(loaderArchives[loader.id])"));
+                "dependsOn declaredLoaders.collect { \"${it.projectPath}:verifyInstallerThinJar\" }"));
+        assertTrue(rootBuild.contains("into \"components/${loader.id}\""));
+        assertTrue(rootBuild.contains("from(installerThinArchives[loader.id])"));
+        assertTrue(rootBuild.contains("from(loaderArchives[loader.id][arch])"));
         for (LoaderArchitectureContract.Loader loader : MANIFEST.loaders()) {
-            assertFalse(rootBuild.contains("into 'mods/" + loader.id() + "'"),
+            assertFalse(rootBuild.contains("into 'components/" + loader.id() + "'"),
                     "release staging must enumerate the loader manifest");
-            assertFalse(rootBuild.contains("into \"mods/" + loader.id() + "\""),
+            assertFalse(rootBuild.contains("into \"components/" + loader.id() + "\""),
                     "release staging must enumerate the loader manifest");
         }
     }

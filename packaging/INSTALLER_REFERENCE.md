@@ -47,6 +47,12 @@ to switch loaders. The loader choice selects the packaged JAR, launcher
 component or profile, built-in resource-pack ordering, and whether Fabric API
 is installed. `-MinecraftVersion` and `-ModLoader` name both parts explicitly.
 
+The offline archive stores each loader as a thin component and stores the
+win64 and ARM64 runtimes once under `runtime\`. Before changing the game
+directory, the installer combines the selected loader with the host
+architecture, validates the required runtime entries, and stages the resulting
+self-contained JAR through the same rollback path used by older bundles.
+
 The available choices come from the `multi-version/v1`
 `project-state.json`, staged beside the installer in a release bundle (or at
 the repository root for a source-tree run). Its `defaultMinecraftVersion` and
@@ -92,7 +98,7 @@ Install, Upgrade, and Repair install three items, and each can be left out:
 
 | Item | What the archive holds | Flag |
 |---|---|---|
-| RTX Remix Renderer | The matching mod from `mods\<loader-id>\`. Ticking it also sets up Java, the launcher, the selected loader, and Fabric API when Fabric is selected | `-Mod` |
+| RTX Remix Renderer | A component from `components\<loader-id>\` plus the host runtime from `runtime\`. Ticking it assembles the installable JAR and also sets up Java, the launcher, the selected loader, and Fabric API when Fabric is selected | `-Mod` |
 | RTX Remix Materials | The texture pack, `resourcepacks\RTX-Remix-Materials-<version>.zip` | `-ArtPack` |
 | RTX Remix Showcase World | The demo world, `saves\RTX-Remix-Showcase-World-<version>.zip` | `-World` |
 

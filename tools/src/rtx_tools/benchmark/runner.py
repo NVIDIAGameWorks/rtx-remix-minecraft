@@ -1934,7 +1934,7 @@ def benchmark_run_plan(args) -> dict[str, Any]:
     mod_loader = tools_config.mod_loader(config)
     registry = loader_registry.load_registry()
     loader = registry.get(mod_loader)
-    build_task = loader.build_task if ci else loader.package_task
+    build_task = loader.package_task if sdk_variant == "release" else loader.build_task
     resource_pack_files = resolve_resource_pack_files(config, selection)
     screenshots = _configured_screenshots(config)
     return {
@@ -3128,10 +3128,16 @@ def started_client(request: client.LaunchRequest) -> Iterator[client.GameProcess
             print(f"WARNING: the game client did not exit within {CLIENT_EXIT_WAIT_SECONDS}s.")
 
 
-def run_gradle_build(arch: str, ci: bool, mod_loader: str | None = None) -> None:
+def run_gradle_build(
+    arch: str,
+    ci: bool,
+    mod_loader: str | None = None,
+    *,
+    packaged: bool = True,
+) -> None:
     registry = loader_registry.load_registry()
     loader = registry.get(mod_loader or registry.default_id)
-    task = loader.build_task if ci else loader.package_task
+    task = loader.package_task if packaged else loader.build_task
     timeout_seconds = 900 if ci else 1200
     project = util.PROJECT_DIR
     args = [
@@ -4609,6 +4615,15 @@ def run_benchmark(args) -> Path | None:
 
     config = load_config()
     launcher = client.active()
+    sdk_variant = getattr(args, "sdk_variant", "release")
+    prepare_packaged = None
+    if sdk_variant == "release":
+        prepare_packaged = getattr(launcher, "prepare_packaged", None)
+        if not callable(prepare_packaged):
+            raise client.LaunchBlocked(
+                f"The {launcher.name} launcher does not support packaged release preparation; "
+                "update that launcher integration before running release benchmarks."
+            )
     ensure_no_live_client(ci=args.ci)
     # A CI job has no one to sign in, so its check never opens a window.
     launcher.check(interactive=not args.ci)
@@ -4648,17 +4663,25 @@ def run_benchmark(args) -> Path | None:
     print(f"Target: world={selection.world} camera={selection.camera}")
     print(f"Branch: {git.get('branch')} {git.get('commitShort')}{' dirty' if git.get('dirty') else ''}")
 
-    sdk_dll = fetch_sdk(args.sdk_variant, arch, auto_restage=runtime_sdk.configured_sdk_auto_restage(config))
-    tools = tracy_tools(sdk_dll, required=args.sdk_variant == "tracy")
-    sdk = sdk_metadata(sdk_dll, args.sdk_variant)
+    sdk_dll = fetch_sdk(sdk_variant, arch, auto_restage=runtime_sdk.configured_sdk_auto_restage(config))
+    tools = tracy_tools(sdk_dll, required=sdk_variant == "tracy")
+    sdk = sdk_metadata(sdk_dll, sdk_variant)
     config = config_for_run(config, ci=args.ci, tracy_enabled=bool(sdk.get("tracyEnabled")))
     runs = args.runs or (int(config.get("runs") or 3) if args.ci else 1)
     write_sdk_version(sdk)
 
     if not args.no_build:
-        run_gradle_build(arch, ci=args.ci, mod_loader=tools_config.mod_loader(config))
+        run_gradle_build(
+            arch,
+            ci=args.ci,
+            mod_loader=tools_config.mod_loader(config),
+            packaged=sdk_variant == "release",
+        )
     # The jar is built, by the step above or by the caller of --no-build; this installs it into the game directory.
-    client.active().prepare(arch, build=False)
+    if prepare_packaged is not None:
+        prepare_packaged(arch)
+    else:
+        launcher.prepare(arch, build=False)
 
     run_failures: list[dict[str, object]] = []
     post_run_failures: list[dict[str, object]] = []

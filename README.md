@@ -36,11 +36,13 @@ Download the installer bundle,
 `rtx-remix-renderer-mc<minecraft-version>-<mod-version>-installer.zip`,
 from the
 [Releases page](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft/releases/latest).
-It holds one self-contained JAR for each loader declared by the release
-(currently Fabric, Forge, and NeoForge), the
+It holds one thin component for each loader declared by the release
+(currently Fabric, Forge, and NeoForge), both supported native runtimes, the
 [RTX Remix Materials pack and the RTX Remix Showcase World](#showcase-world-and-materials-pack),
 and the installer that sets them up. The installer asks which loader to use;
-JARs are under `mods/<loader-id>/` for manual installation.
+it combines that component with the host architecture's runtime and installs
+the resulting self-contained JAR. For manual installation, download the
+matching loader-and-architecture JAR published separately with the release.
 
 ## Install in four steps
 
