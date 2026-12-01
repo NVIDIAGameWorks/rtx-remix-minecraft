@@ -82,6 +82,8 @@ public final class LodTerrain {
     private static final int MAX_EVENTS_PER_FRAME = 4096;
     /** Frames between clips while columns keep changing, so sections near loading chunks finish. */
     private static final int CLIP_INTERVAL_FRAMES = 4;
+    /** Frames between settling what the budget draws once every build is in. */
+    private static final int SETTLE_INTERVAL_FRAMES = 20;
     /**
      * Mesh data the LOD terrain may hold, a sixteenth of the video memory and at most 2 GiB.
      * Remix's buffers and acceleration structures take about twice the mesh data: the 2 GiB a
@@ -128,19 +130,26 @@ public final class LodTerrain {
     private boolean capturing;
     private int epoch;
     private int buildsInFlight;
-    private long installedBytes;
-    private long maxInstalledBytes = MAX_INSTALLED_BYTES;
-    private boolean budgetWarned;
     /**
-     * Blocks from the camera past which no section is drawn, shrunk from infinity when the mesh
-     * budget fills so that it is spent on the ground nearest the camera.
+     * The mesh data installed and the radius past which no section is drawn, pulled in from
+     * infinity when the budget fills so that it is spent on the ground nearest the camera.
      */
-    private double budgetRadius = Double.POSITIVE_INFINITY;
+    private final LodBudget budget = new LodBudget(MAX_INSTALLED_BYTES);
+    private boolean budgetWarned;
+    private int settleFrame;
+    private long settledState = -1;
+    private int settledCenterX;
+    private int settledCenterZ;
     private double cameraX;
     private double cameraZ;
     private final List<LodSection> farthest = new ArrayList<>();
     private final Comparator<LodSection> fartherFirst =
             Comparator.comparingDouble(this::distance).reversed();
+    private final List<LodSection> budgeted = new ArrayList<>();
+    private final Comparator<LodSection> nearerFirst = Comparator.comparingDouble(this::distance);
+    private double[] budgetedDistances = new double[256];
+    private long[] budgetedBytes = new long[256];
+    private boolean[] budgetedStarved = new boolean[256];
     private LodMeshBuilder.Clip clip = LodMeshBuilder.Clip.NONE;
     private long clipGeneration = -1;
     private int clipFrame;
@@ -169,7 +178,7 @@ public final class LodTerrain {
 
     /** Radius of the LOD terrain being drawn, in blocks, or 0 when there is none. */
     public float radiusBlocks() {
-        return capturing ? (float) Math.min(DistantHorizonsCompat.lodRadiusChunks() * 16.0, budgetRadius) : 0f;
+        return capturing ? (float) Math.min(DistantHorizonsCompat.lodRadiusChunks() * 16.0, budget.radius()) : 0f;
     }
 
     /**
@@ -192,6 +201,7 @@ public final class LodTerrain {
         resolveSwaps(api, eventsPending);
         updateClip(terrain);
         startBuilds(textures);
+        settleBudget();
         retirement.drainFrame();
         timer.count(cntAwaited, awaited.size());
         timer.count(cntLingering, lingering.size());
@@ -205,7 +215,7 @@ public final class LodTerrain {
     public void clear() {
         epoch++;
         dropSwaps();
-        budgetRadius = Double.POSITIVE_INFINITY;
+        budget.liftRadius();
         clipGeneration = -1;
         for (LodSection section : live) {
             retireInstance(section);
@@ -233,11 +243,13 @@ public final class LodTerrain {
     private void setCapturing(boolean on) {
         capturing = on;
         LodSection.capturing = on;
-        if (on) maxInstalledBytes = installBudget();
+        if (on) {
+            budget.setMax(installBudget());
+            budgetWarned = false;
+        }
         if (!on) {
             epoch++;
             dropSwaps();
-            budgetRadius = Double.POSITIVE_INFINITY;
             for (LodSection section : live) {
                 retireInstance(section);
                 releaseGeometry(section);
@@ -247,6 +259,7 @@ public final class LodTerrain {
             }
             live.clear();
             buildQueue.clear();
+            budget.reset();
             // Nothing drains the queue while stopped, so the scene must lose them now.
             retirement.clear();
         }
@@ -501,19 +514,71 @@ public final class LodTerrain {
         }
     }
 
-    /**
-     * Once the camera has moved a chunk, lets the budget's radius grow back while a quarter of
-     * the budget is free, and builds the sections it has starved that now lie within it.
-     */
+    /** Once the camera has moved a chunk, builds the starved sections now within the budget's radius. */
     private void revisitStarved() {
-        if (budgetRadius < Double.POSITIVE_INFINITY && installedBytes < maxInstalledBytes / 4 * 3) {
-            budgetRadius *= 1.1;
-        }
         for (LodSection section : live) {
-            if (section.starved && distance(section) < budgetRadius) {
+            if (section.starved && budget.draws(distance(section))) {
                 section.starved = false;
                 requestBuild(section);
             }
+        }
+    }
+
+    /**
+     * Once every build is in, settles what the budget draws: the sections that fit, nearest
+     * first, so the radius an eviction pulled in comes back to what the budget holds whatever
+     * order the sections arrived in. A section never built is taken to be the size of the
+     * average one drawn; if it proves larger its install makes room or starves it again, now
+     * with its size known.
+     */
+    private void settleBudget() {
+        if (budget.radius() == Double.POSITIVE_INFINITY) return;
+        if (frame - settleFrame < SETTLE_INTERVAL_FRAMES) return;
+        if (!buildQueue.isEmpty() || buildsInFlight > 0) return;
+        settleFrame = frame;
+        // Nothing to settle again until a mesh, a section or the camera's chunk changes.
+        long state = budget.installed() * 31 + live.size();
+        if (state == settledState && clipCenterX == settledCenterX && clipCenterZ == settledCenterZ) return;
+
+        budgeted.clear();
+        int instances = 0;
+        for (LodSection section : live) {
+            if (section.instance != null) instances++;
+            if (section.instance != null || section.starved) budgeted.add(section);
+        }
+        budgeted.sort(nearerFirst);
+        int count = budgeted.size();
+        if (budgetedDistances.length < count) {
+            budgetedDistances = new double[count * 2];
+            budgetedBytes = new long[count * 2];
+            budgetedStarved = new boolean[count * 2];
+        }
+        long typical = instances > 0 ? budget.installed() / instances : 0;
+        for (int i = 0; i < count; i++) {
+            LodSection section = budgeted.get(i);
+            budgetedDistances[i] = distance(section);
+            budgetedStarved[i] = section.starved;
+            budgetedBytes[i] = section.instance != null ? section.installedBytes
+                    : section.meshBytes > 0 ? section.meshBytes : typical;
+        }
+        int drawn = budget.settle(budgetedDistances, budgetedBytes, budgetedStarved, count);
+        boolean readmitted = false;
+        for (int i = 0; i < drawn; i++) {
+            LodSection section = budgeted.get(i);
+            if (!section.starved) continue;
+            section.starved = false;
+            requestBuild(section);
+            readmitted = true;
+        }
+        budgeted.clear();
+        if (readmitted) return;
+        settledState = state;
+        settledCenterX = clipCenterX;
+        settledCenterZ = clipCenterZ;
+        if (drawn < count && !budgetWarned) {
+            budgetWarned = true;
+            LOGGER.info("LOD terrain filled its {} MiB budget; drawing it to {} blocks",
+                    budget.max() >> 20, Math.round(budget.radius()));
         }
     }
 
@@ -537,21 +602,16 @@ public final class LodTerrain {
             if (section.instance != null && distance(section) > distance) farthest.add(section);
         }
         farthest.sort(fartherFirst);
-        long target = maxInstalledBytes - maxInstalledBytes / 10;
-        for (int i = 0; i < farthest.size() && installedBytes + bytes > target; i++) {
+        long target = budget.evictionTarget();
+        for (int i = 0; i < farthest.size() && budget.installed() + bytes > target; i++) {
             LodSection section = farthest.get(i);
-            budgetRadius = Math.min(budgetRadius, distance(section));
+            budget.evicted(distance(section));
             setSwap(section, SWAP_NONE);
             retireInstance(section);
             section.starved = true;
         }
         farthest.clear();
-        if (!budgetWarned) {
-            budgetWarned = true;
-            LOGGER.info("LOD terrain filled its {} MiB budget; drawing it to {} blocks",
-                    maxInstalledBytes >> 20, Math.round(budgetRadius));
-        }
-        return installedBytes + bytes <= maxInstalledBytes;
+        return budget.fits(bytes);
     }
 
     /** Whether a section's mesh still holds chunks the clip now gives to Minecraft's terrain. */
@@ -570,7 +630,7 @@ public final class LodTerrain {
             LodSection section = buildQueue.poll();
             section.inBuildQueue = false;
             if (section.liveIndex < 0 || section.geometry == null) continue;
-            if (distance(section) >= budgetRadius) {
+            if (!budget.draws(distance(section))) {
                 starve(section);
                 continue;
             }
@@ -642,9 +702,12 @@ public final class LodTerrain {
         if (mesh == null) return;
 
         long bytes = mesh.estimatedNativeBytes();
+        section.meshBytes = bytes;
         double distance = distance(section);
-        if (distance >= budgetRadius
-                || (installedBytes + bytes > maxInstalledBytes && !makeRoom(distance, bytes))) {
+        boolean fits = budget.draws(distance) && (budget.fits(bytes) || makeRoom(distance, bytes));
+        if (!fits) {
+            // Nothing farther was left to give up for it, so the radius ends here.
+            if (budget.draws(distance)) budget.evicted(distance);
             mesh.disposeData();
             starve(section);
             return;
@@ -665,7 +728,7 @@ public final class LodTerrain {
             section.instance = instance;
             section.shown = visible;
             section.installedBytes = bytes;
-            installedBytes += bytes;
+            budget.added(bytes);
         } catch (RuntimeException e) {
             LOGGER.error("LOD terrain install failed at {}, {}", section.minX, section.minZ, e);
             if (instance != null) {
@@ -687,7 +750,7 @@ public final class LodTerrain {
     private void retireInstance(LodSection section) {
         if (section.instance == null) return;
         retirement.retire(section.instance);
-        installedBytes -= section.installedBytes;
+        budget.removed(section.installedBytes);
         section.instance = null;
         section.installedBytes = 0;
         section.shown = false;

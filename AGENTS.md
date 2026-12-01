@@ -262,9 +262,13 @@ vertex buffers as Distant Horizons uploads them, and `LodTerrain` builds each
 section on low-priority threads as one retained instance, clipped to the chunk
 columns Minecraft's terrain draws up to its top non-empty section
 (`ChunkManager.publishedTopSectionY`), and installs it on the render thread
-under a frame budget and a mesh budget from video memory. A section Distant
-Horizons hides keeps drawing while one it shows over the same ground awaits its
-mesh, so a detail swap never opens a hole.
+under a frame budget and a mesh budget from video memory. When Distant
+Horizons' range outruns that budget, `LodBudget` holds the radius the terrain
+is drawn to: an eviction pulls it in to the nearest section given up, and once
+builds are idle the starved sections are drawn again, nearest first, while they
+fit, so the radius settles at what the budget holds whatever order the sections
+arrived in. A section Distant Horizons hides keeps drawing while one it shows
+over the same ground awaits its mesh, so a detail swap never opens a hole.
 While capture is on, Distant Horizons' uploads complete without GPU buffers
 (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the fade
 band out to the LOD radius, and the camera's far plane follows it. The mixin
@@ -391,6 +395,11 @@ diluting the sampler's candidate pool.
   applies unless `DistantHorizonsMixinPlugin` found every internal it relies
   on, so the mod loads, and Distant Horizons draws for itself, whatever its
   version (`DistantHorizonsMixinPlugin`).
+- The LOD budget's radius comes back out after an eviction pulls it in. The
+  view fade and the far plane follow it, and a resource reload or a change of
+  Distant Horizons' settings sends every section again in its own order, so a
+  radius that only shrank crept toward the camera until a relaunch
+  (`LodBudget`, `LodTerrain.settleBudget`).
 - Every retained `SectionMeshData` or render-region reference is released
   exactly once: `SectionMeshData` rejects an over-release, `DirectBufferPool`
   ignores a buffer that is already idle, and `RenderRegionStoragePool` relies

@@ -42,6 +42,8 @@ public final class LodSection {
     RemixInstance instance;
     boolean shown;
     long installedBytes;
+    /** The size of the last mesh built for the section, or 0 before one has been. */
+    long meshBytes;
     long clipSignature;
     int serial;
     int liveIndex = -1;
