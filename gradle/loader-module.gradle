@@ -46,6 +46,17 @@ java {
 
 repositories {
     mavenCentral()
+    // Distant Horizons publishes no Maven artifact of its own; Modrinth's
+    // Maven serves its released JARs. Scoped so nothing else resolves there.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter { includeGroup 'maven.modrinth' }
+    }
 }
 
 sourceSets {
@@ -72,6 +83,10 @@ sourceSets {
 }
 
 dependencies {
+    // Optional at runtime and never shipped: DistantHorizonsMixinPlugin applies
+    // the LOD capture mixins only when a compatible Distant Horizons is loaded.
+    (state.minecraft.compileOnlyMods ?: []).each { coordinate -> compileOnly coordinate }
+
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

@@ -1,0 +1,182 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.nvidia.rtxremix.minecraft.lod.dh;
+
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.service.MixinService;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Decides once, before any Distant Horizons class loads, whether its LOD terrain
+ * can be captured: Distant Horizons is installed, the kill switch
+ * {@code -Drtxremix.lod.distantHorizons=false} is not set, and every internal
+ * member the capture mixins and {@code LodMeshBuilder} rely on is present with
+ * the expected shape. Those are internals, not Distant Horizons' API, so another
+ * release may move them; then no mixin applies, nothing crashes, and Distant
+ * Horizons keeps drawing its LODs itself.
+ */
+public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(DistantHorizonsMixinPlugin.class);
+
+    private static final String MOD_INFO = "com.seibel.distanthorizons.coreapi.ModInfo";
+    private static final String KILL_SWITCH = "rtxremix.lod.distantHorizons";
+
+    private static final String RENDER_SECTION = "com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection";
+    private static final String BUFFER_CONTAINER =
+            "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer";
+    private static final String QUAD_BUILDER =
+            "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuadBuilder";
+    private static final String CLIENT_WRAPPER =
+            "com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftClientWrapper";
+    private static final String SECTION_POS = "com.seibel.distanthorizons.core.pos.DhSectionPos";
+    private static final String FUTURE = "Ljava/util/concurrent/CompletableFuture;";
+    private static final String LIST = "Ljava/util/ArrayList;";
+
+    private static volatile boolean active;
+
+    /** Whether the capture mixins apply, so LOD terrain may take over drawing Distant Horizons' LODs. */
+    public static boolean active() {
+        return active;
+    }
+
+    @Override
+    public void onLoad(String mixinPackage) {
+        String version = installedVersion();
+        if (version == null) return;
+        if (!Boolean.parseBoolean(System.getProperty(KILL_SWITCH, "true"))) {
+            LOGGER.info("Distant Horizons {} LOD capture is off (-D{}=false); it draws its own LODs", version,
+                    KILL_SWITCH);
+            return;
+        }
+        List<String> missing = missingMembers();
+        if (!missing.isEmpty()) {
+            LOGGER.warn("Distant Horizons {} does not have the internals RTX Remix captures its LODs from, "
+                    + "so its LOD terrain is not path traced. Missing: {}", version, missing);
+            return;
+        }
+        active = true;
+        LOGGER.info("Distant Horizons {} found; its LOD terrain will be path traced", version);
+    }
+
+    /**
+     * Distant Horizons' own version constant, read from its bytecode so that neither its
+     * classes nor a loader's mod list are touched, or null when it is not installed.
+     */
+    private static String installedVersion() {
+        ClassNode modInfo;
+        try {
+            modInfo = MixinService.getService().getBytecodeProvider().getClassNode(MOD_INFO);
+        } catch (Exception e) {
+            return null;
+        }
+        FieldNode version = field(modInfo, "VERSION");
+        return version != null && version.value instanceof String text ? text : "?";
+    }
+
+    /** Every member the capture relies on that this Distant Horizons lacks; empty when all are there. */
+    private static List<String> missingMembers() {
+        List<String> missing = new ArrayList<>();
+        ClassNode section = classNode(RENDER_SECTION, missing);
+        if (section != null) {
+            requireField(section, "pos", "J", missing);
+            requireField(section, "renderingEnabled", "Z", missing);
+            requireField(section, "clientLevelWrapper", null, missing);
+            requireMethod(section, "<init>", null, missing);
+            requireMethod(section, "uploadToGpuAsync", "(" + FUTURE + LIST + LIST + ")" + FUTURE, missing);
+            requireMethod(section, "setRenderingEnabled", "(Z)V", missing);
+            requireMethod(section, "close", "()V", missing);
+        }
+        ClassNode container = classNode(BUFFER_CONTAINER, missing);
+        if (container != null) {
+            requireMethod(container, "uploadBuffersAsync", null, missing);
+        }
+        ClassNode wrapper = classNode(CLIENT_WRAPPER, missing);
+        if (wrapper != null) {
+            requireMethod(wrapper, "disableVanillaClouds", "()V", missing);
+        }
+        ClassNode sectionPos = classNode(SECTION_POS, missing);
+        if (sectionPos != null) {
+            requireMethod(sectionPos, "getMinCornerBlockX", "(J)I", missing);
+            requireMethod(sectionPos, "getMinCornerBlockZ", "(J)I", missing);
+            requireMethod(sectionPos, "getBlockWidth", "(J)I", missing);
+        }
+        ClassNode quadBuilder = classNode(QUAD_BUILDER, missing);
+        if (quadBuilder != null) {
+            // LodMeshBuilder reads Distant Horizons' vertex layout directly.
+            FieldNode bytes = field(quadBuilder, "BYTES_PER_VERTEX");
+            if (bytes == null || !Integer.valueOf(16).equals(bytes.value)) {
+                missing.add(QUAD_BUILDER + ".BYTES_PER_VERTEX == 16");
+            }
+        }
+        return missing;
+    }
+
+    private static ClassNode classNode(String name, List<String> missing) {
+        try {
+            return MixinService.getService().getBytecodeProvider().getClassNode(name);
+        } catch (Exception e) {
+            missing.add(name);
+            return null;
+        }
+    }
+
+    private static FieldNode field(ClassNode owner, String name) {
+        for (FieldNode field : owner.fields) {
+            if (field.name.equals(name)) return field;
+        }
+        return null;
+    }
+
+    /** {@code desc} null accepts any type. */
+    private static void requireField(ClassNode owner, String name, String desc, List<String> missing) {
+        FieldNode field = field(owner, name);
+        if (field == null || (desc != null && !field.desc.equals(desc))) missing.add(owner.name + "." + name);
+    }
+
+    /** {@code desc} null accepts any descriptor. */
+    private static void requireMethod(ClassNode owner, String name, String desc, List<String> missing) {
+        for (MethodNode method : owner.methods) {
+            if (method.name.equals(name) && (desc == null || method.desc.equals(desc))) return;
+        }
+        missing.add(owner.name + "." + name + (desc != null ? desc : ""));
+    }
+
+    @Override
+    public String getRefMapperConfig() {
+        return null;
+    }
+
+    @Override
+    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        return active;
+    }
+
+    @Override
+    public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
+    }
+
+    @Override
+    public List<String> getMixins() {
+        return null;
+    }
+
+    @Override
+    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
+
+    @Override
+    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
+}

@@ -75,6 +75,7 @@ class SettingsRowWidthTest {
      */
     private static final Map<String, String> WIDEST_VALUE = Map.ofEntries(
             entry("rtxremix.setting.dist.autoFade", "OFF"),
+            entry("rtxremix.setting.dist.lod", "OFF"),
             entry("rtxremix.setting.dist.light", "Auto"),
             entry("rtxremix.setting.dist.entity", "Auto"),
             entry("rtxremix.setting.light.reach", "256"),

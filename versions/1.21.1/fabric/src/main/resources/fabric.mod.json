@@ -25,7 +25,8 @@
     "mixins": [
         "rtx-remix-renderer.mixins.json",
         "rtx-remix-renderer.vanilla-section.mixins.json",
-        "rtx-remix-renderer.fabric.mixins.json"
+        "rtx-remix-renderer.fabric.mixins.json",
+        "rtx-remix-renderer.distanthorizons.mixins.json"
     ],
     "accessWidener": "rtx-remix-renderer.accesswidener",
     "depends": {

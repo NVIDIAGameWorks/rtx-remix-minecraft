@@ -251,6 +251,26 @@ height (`SeededSurfaceScan`, `SkyLightSurfaceScanPolicy`). `VanillaSectionBuilds
 keeps real copies until every build that latched capture off has finished.
 Each policy has a `rtxremix.*` kill switch listed in `docs/TUNING.md`.
 
+**LOD terrain.** Distant Horizons is optional and compile-only, never shipped.
+Its public API has no access to LOD geometry, so `lod/dh/` mixes into its
+internals through a separate mixin config whose plugin,
+`DistantHorizonsMixinPlugin`, applies them only when Distant Horizons is loaded
+and every internal member they touch is present; otherwise Distant Horizons
+draws its own LODs. The API cancels its draws and its baked face shading while
+Remix draws them (`DistantHorizonsCompat`). `LodSection` copies each section's
+vertex buffers as Distant Horizons uploads them, and `LodTerrain` builds each
+section on low-priority threads as one retained instance, clipped to the chunk
+columns Minecraft's terrain draws up to its top non-empty section
+(`ChunkManager.publishedTopSectionY`), and installs it on the render thread
+under a frame budget and a mesh budget from video memory. A section Distant
+Horizons hides keeps drawing while one it shows over the same ground awaits its
+mesh, so a detail swap never opens a hole.
+While capture is on, Distant Horizons' uploads complete without GPU buffers
+(`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the fade
+band out to the LOD radius, and the camera's far plane follows it. The mixin
+config is registered for Fabric only: in Distant Horizons' merged JAR the
+NeoForge build of the client wrapper it targets is a separate class.
+
 **Allocation.** The collector's concurrent work is what stretches frames at
 high render distance, so the hot vanilla paths that run per section or per
 frame are ported allocation-free and kept that way: the chunk visibility walk
@@ -327,7 +347,7 @@ diluting the sampler's candidate pool.
   workers hand over CPU data through bounded, generation-tagged queues
   (`BlockDataQueue`, `ChunkManager`).
 - A retained instance is submitted where it is created or mutated, never once
-  per frame (`ChunkManager`, `RemixEntitySubmitter`).
+  per frame (`ChunkManager`, `RemixEntitySubmitter`, `LodTerrain`).
 - A prepared particle payload holds world-space vertices and a live bucket, so
   every path that suspends or tears down rendering discards it rather than
   publishing it, including a world swap that keeps the connection alive
@@ -366,7 +386,11 @@ diluting the sampler's candidate pool.
   loop's deadline read, and clock-free `TerrainNativeCallStats` tallies.
   Avoid per-block/per-quad capture allocation and per-frame render allocation.
 - Terrain capture has one path; the pre-`SectionMeshData` paths are gone
-  (`SectionBuilderMixin`).
+  (`SectionBuilderMixin`). LOD-mod terrain is a separate source (`LodTerrain`).
+- Nothing outside `lod/dh/` names a Distant Horizons type, and no mixin into it
+  applies unless `DistantHorizonsMixinPlugin` found every internal it relies
+  on, so the mod loads, and Distant Horizons draws for itself, whatever its
+  version (`DistantHorizonsMixinPlugin`).
 - Every retained `SectionMeshData` or render-region reference is released
   exactly once: `SectionMeshData` rejects an over-release, `DirectBufferPool`
   ignores a buffer that is already idle, and `RenderRegionStoragePool` relies

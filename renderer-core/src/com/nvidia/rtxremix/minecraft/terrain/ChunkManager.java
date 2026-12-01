@@ -752,6 +752,24 @@ public class ChunkManager {
     }
 
     /** Hides retained terrain instances while preserving cached meshes. */
+    /** Changes whenever a column may have started or stopped being drawn. Render thread. */
+    public long drawnGeneration() {
+        return columnPublication.drawnGeneration();
+    }
+
+    /** Whether a captured column's meshes are drawn. Render thread. */
+    public boolean isColumnPublished(int cx, int cz) {
+        return columnPublication.isColumnPublished(cx, cz);
+    }
+
+    /**
+     * The highest captured section a column's drawn meshes were built with, or
+     * {@link Integer#MIN_VALUE} when it has none. Render thread.
+     */
+    public int publishedTopSectionY(int cx, int cz) {
+        return columnPublication.publishedTopSectionY(cx, cz);
+    }
+
     public void hideRetainedInstances() {
         columnPublication.hideRetainedInstances(host.remixApi());
     }

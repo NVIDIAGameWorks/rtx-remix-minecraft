@@ -61,6 +61,8 @@ public final class ColumnPublicationOrchestrator {
     private final TerrainState terrain;
     private final BlockMeshBuilder meshBuilder;
     private final Reporter reporter;
+    /** Bumped whenever a column may start or stop being drawn, for LOD terrain to follow. */
+    private long drawnGeneration;
     private final LongObjectMap<ColumnRenderState> renderColumns =
             new LongObjectMap<ColumnRenderState>();
     private final TerrainNativeCallStats nativeCallStats = new TerrainNativeCallStats();
@@ -185,6 +187,7 @@ public final class ColumnPublicationOrchestrator {
     public void removeColumn(int cx, int cz) {
         ColumnRenderState state = renderColumns.remove(packChunkKey(cx, cz));
         if (state == null) return;
+        if (state.hasPublishedState) drawnGeneration++;
         for (InstalledMeshPage page : state.activePages) {
             retirementQueue.retire(page.instance);
         }
@@ -243,7 +246,8 @@ public final class ColumnPublicationOrchestrator {
             if (buildMask == 0) {
                 state.dirtyMask &= ~requestedMask;
                 clearDirtyTimingIfClean(state);
-                state.hasPublishedState = true;
+                state.publishedTopSectionY = topSectionY(column);
+                publish(state);
                 continue;
             }
 
@@ -258,7 +262,7 @@ public final class ColumnPublicationOrchestrator {
             final int submittedMask = buildMask;
             final MeshBuildResult result = new MeshBuildResult(
                     state, generation, submittedMask, fingerprints,
-                    currentEpoch, estimatedBytes);
+                    currentEpoch, estimatedBytes, topSectionY(column));
             retainSnapshots(snapshots);
             state.dirtyMask &= ~requestedMask;
             clearDirtyTimingIfClean(state);
@@ -499,9 +503,51 @@ public final class ColumnPublicationOrchestrator {
                 owner.categoryFingerprints[category] = result.categoryFingerprints[category];
             }
         }
-        owner.hasPublishedState = true;
+        owner.publishedTopSectionY = result.topSectionY;
+        publish(owner);
         owner.buildInFlight = false;
         pendingMeshBytes.addAndGet(-result.accountedBytes);
+    }
+
+    private static int topSectionY(TerrainState.ChunkColumn column) {
+        int top = Integer.MIN_VALUE;
+        if (column != null) {
+            List<TerrainState.SectionEntry> entries = column.sectionEntries();
+            for (int i = 0; i < entries.size(); i++) top = Math.max(top, entries.get(i).sy);
+        }
+        return top;
+    }
+
+    /** Every publish, since a column that gained its top section is drawn where it was not. */
+    private void publish(ColumnRenderState state) {
+        drawnGeneration++;
+        state.hasPublishedState = true;
+    }
+
+    /** Changes whenever a column may have started or stopped being drawn. */
+    public long drawnGeneration() {
+        return drawnGeneration;
+    }
+
+    /**
+     * Whether a captured column's meshes are drawn. Captured is not drawn, since a column's
+     * meshes are built a few frames after its capture. Render thread.
+     */
+    public boolean isColumnPublished(int cx, int cz) {
+        ColumnRenderState state = renderColumns.get(packChunkKey(cx, cz));
+        return state != null && state.hasPublishedState && terrain.findColumn(cx, cz) != null;
+    }
+
+    /**
+     * The highest captured section a column's published meshes were built with, or
+     * {@link Integer#MIN_VALUE} when it has none. LOD terrain gives way only where this reaches
+     * the column's highest section that holds a block: Minecraft builds a section once it sees
+     * it, so a column can stand published with its caves and without the ground above them.
+     * Render thread.
+     */
+    public int publishedTopSectionY(int cx, int cz) {
+        ColumnRenderState state = renderColumns.get(packChunkKey(cx, cz));
+        return state != null && state.hasPublishedState ? state.publishedTopSectionY : Integer.MIN_VALUE;
     }
 
     private void abortInstall(MeshInstallCursor cursor) {
@@ -605,6 +651,7 @@ public final class ColumnPublicationOrchestrator {
             state.activePages.clear();
         }
         renderColumns.clear();
+        drawnGeneration++;
         retainedPageCount = 0;
         retainedInstancesHidden = false;
         dirtyBuildScratch.clear();
@@ -663,7 +710,8 @@ public final class ColumnPublicationOrchestrator {
         }
         if (categoryMask == 0) {
             if (!state.buildInFlight && state.dirtyMask == 0) {
-                state.hasPublishedState = true;
+                state.publishedTopSectionY = topSectionY(terrain.findColumn(cx, cz));
+                publish(state);
             }
             return state;
         }
@@ -867,6 +915,8 @@ public final class ColumnPublicationOrchestrator {
         int dirtyMask;
         boolean buildInFlight;
         boolean hasPublishedState;
+        /** The highest captured section the published meshes were built with. */
+        int publishedTopSectionY = Integer.MIN_VALUE;
         boolean urgentBuild;
         long dirtySinceFrame = Long.MIN_VALUE;
         long settleUntilFrame;
@@ -884,19 +934,21 @@ public final class ColumnPublicationOrchestrator {
         final int categoryMask;
         final int[] categoryFingerprints;
         final int epoch;
+        final int topSectionY;
         volatile BlockMeshBuilder.MeshPage[] pages;
         volatile long accountedBytes;
         volatile Throwable failure;
         volatile boolean complete;
 
         MeshBuildResult(ColumnRenderState owner, int generation, int categoryMask,
-                        int[] categoryFingerprints, int epoch, long estimatedBytes) {
+                        int[] categoryFingerprints, int epoch, long estimatedBytes, int topSectionY) {
             this.owner = owner;
             this.generation = generation;
             this.categoryMask = categoryMask;
             this.categoryFingerprints = categoryFingerprints;
             this.epoch = epoch;
             this.accountedBytes = estimatedBytes;
+            this.topSectionY = topSectionY;
         }
     }
 
