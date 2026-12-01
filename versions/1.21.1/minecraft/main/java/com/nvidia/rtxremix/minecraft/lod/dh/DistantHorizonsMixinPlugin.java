@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.service.MixinService;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -38,13 +39,20 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
             "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer";
     private static final String QUAD_BUILDER =
             "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuadBuilder";
-    private static final String CLIENT_WRAPPER =
-            "com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftClientWrapper";
+    /**
+     * The client wrapper as Fabric and as NeoForge load it. Distant Horizons' merged JAR holds
+     * both; a JAR built for one loader holds one.
+     */
+    private static final List<String> CLIENT_WRAPPERS = List.of(
+            "com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftClientWrapper",
+            "com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftClientWrapper_neoforge");
     private static final String SECTION_POS = "com.seibel.distanthorizons.core.pos.DhSectionPos";
     private static final String FUTURE = "Ljava/util/concurrent/CompletableFuture;";
     private static final String LIST = "Ljava/util/ArrayList;";
 
     private static volatile boolean active;
+    /** Client wrappers this Distant Horizons does not have, which no mixin is applied to. */
+    private static final Set<String> ABSENT_WRAPPERS = new HashSet<>();
 
     /** Whether the capture mixins apply, so LOD terrain may take over drawing Distant Horizons' LODs. */
     public static boolean active() {
@@ -102,10 +110,15 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
         if (container != null) {
             requireMethod(container, "uploadBuffersAsync", null, missing);
         }
-        ClassNode wrapper = classNode(CLIENT_WRAPPER, missing);
-        if (wrapper != null) {
-            requireMethod(wrapper, "disableVanillaClouds", "()V", missing);
+        for (String name : CLIENT_WRAPPERS) {
+            ClassNode wrapper = classNode(name, null);
+            if (wrapper == null) {
+                ABSENT_WRAPPERS.add(name);
+            } else {
+                requireMethod(wrapper, "disableVanillaClouds", "()V", missing);
+            }
         }
+        if (ABSENT_WRAPPERS.size() == CLIENT_WRAPPERS.size()) missing.add(CLIENT_WRAPPERS.get(0));
         ClassNode sectionPos = classNode(SECTION_POS, missing);
         if (sectionPos != null) {
             requireMethod(sectionPos, "getMinCornerBlockX", "(J)I", missing);
@@ -123,11 +136,12 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
         return missing;
     }
 
+    /** A class's bytecode, or null when it is absent, which {@code missing} records if given. */
     private static ClassNode classNode(String name, List<String> missing) {
         try {
             return MixinService.getService().getBytecodeProvider().getClassNode(name);
         } catch (Exception e) {
-            missing.add(name);
+            if (missing != null) missing.add(name);
             return null;
         }
     }
@@ -160,7 +174,7 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return active;
+        return active && !ABSENT_WRAPPERS.contains(targetClassName);
     }
 
     @Override

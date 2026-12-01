@@ -272,8 +272,14 @@ over the same ground awaits its mesh, so a detail swap never opens a hole.
 While capture is on, Distant Horizons' uploads complete without GPU buffers
 (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the fade
 band out to the LOD radius, and the camera's far plane follows it. The mixin
-config is registered for Fabric only: in Distant Horizons' merged JAR the
-NeoForge build of the client wrapper it targets is a separate class.
+config is registered for Fabric and NeoForge, the loaders Distant Horizons has
+a 1.21.1 build for. Its one JAR for both holds the classes that differ between
+them side by side, NeoForge's with a `_neoforge` suffix; of the capture's
+targets only the client wrapper is one, so `MinecraftClientWrapperMixin` names
+both. Distant Horizons updates and uploads its LOD sections from its own hook
+at the head of `LevelRenderer.renderSectionLayer`, so the capture gets nothing
+unless that hook runs: the mod's cancel of vanilla's terrain layers sits at the
+method's first call, behind every head hook (`WorldRendererMixin`).
 
 **Allocation.** The collector's concurrent work is what stretches frames at
 high render distance, so the hot vanilla paths that run per section or per
@@ -395,6 +401,10 @@ diluting the sampler's candidate pool.
   applies unless `DistantHorizonsMixinPlugin` found every internal it relies
   on, so the mod loads, and Distant Horizons draws for itself, whatever its
   version (`DistantHorizonsMixinPlugin`).
+- The cancel of vanilla's terrain layers stays behind other mods' hooks at the
+  head of `LevelRenderer.renderSectionLayer`. Which of two head hooks runs
+  first differs between loaders, and ahead of Distant Horizons' it left no LOD
+  terrain on NeoForge (`WorldRendererMixin`).
 - The LOD budget's radius comes back out after an eviction pulls it in. The
   view fade and the far plane follow it, and a resource reload or a change of
   Distant Horizons' settings sends every section again in its own order, so a

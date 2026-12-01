@@ -8,6 +8,9 @@ config="rtx-remix-renderer.mixins.json"
 [[mixins]]
 config="rtx-remix-renderer.neoforge.mixins.json"
 
+[[mixins]]
+config="rtx-remix-renderer.distanthorizons.mixins.json"
+
 [[mods]]
 modId="rtx_remix_renderer"
 version="${version}"
