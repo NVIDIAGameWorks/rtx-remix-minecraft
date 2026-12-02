@@ -54,18 +54,20 @@ import java.util.concurrent.Executors;
  *
  * <p>The LOD mod decides which sections exist, at what detail, and which are
  * drawn; {@link LodSection} carries those decisions over. Here, on the render
- * thread, a section's copied geometry is sent to the builder threads with the
- * current clip, and the finished mesh is installed under a frame budget as one
- * instance, submitted where it is created and again only when the mod shows or
- * hides it. Moving into a new chunk rebuilds just the sections whose clipped
- * chunks change.
+ * thread, the copied geometry of a section the mod draws is sent to the builder
+ * threads with the current clip, and the finished mesh is installed under a
+ * frame budget as one instance, submitted where it is created and again only
+ * when it is shown or hidden. Moving into a new chunk rebuilds just the sections
+ * whose clipped chunks change.
  *
- * <p>The mod swaps sections of one detail for those of another only once the new
- * ones are uploaded, but a mesh here is built later, on a builder thread. So a
- * section the mod hides lingers, still drawn, while a section it shows over the
- * same ground awaits its mesh, and a built section is held hidden while one it
- * overlaps lingers: the ground changes detail at once rather than through a hole,
- * or after {@link #MAX_LINGER_FRAMES} at the latest.
+ * <p>A section the mod hides keeps its geometry and gives up its mesh, so the
+ * mesh budget is spent on ground that is drawn ({@link LodSwap}). Its mesh is
+ * built when the mod shows it, on a builder thread, after the mod has swapped
+ * the sections of one detail for those of another. So a section the mod hides
+ * lingers, still drawn, while a section it shows over the same ground awaits its
+ * mesh, and a built section is held hidden while one it overlaps lingers: the
+ * ground changes detail at once rather than through a hole, or after
+ * {@link #MAX_LINGER_FRAMES} at the latest.
  */
 public final class LodTerrain {
 
@@ -94,14 +96,6 @@ public final class LodTerrain {
     private static final InstanceInfoBlendEXT BLEND = InstanceInfoBlendEXT.textureTimesVertexColor();
     /** Frames a hidden section may linger while the sections replacing it are built. */
     private static final int MAX_LINGER_FRAMES = 600;
-
-    static final byte SWAP_NONE = 0;
-    /** Shown by the mod, its mesh not yet installed. */
-    static final byte SWAP_AWAITED = 1;
-    /** Hidden by the mod, still drawn while a section over the same ground is awaited. */
-    static final byte SWAP_LINGERING = 2;
-    /** Shown by the mod and installed, held hidden while a section it overlaps lingers. */
-    static final byte SWAP_HELD = 3;
 
     private record BuildResult(LodSection section, int serial, int epoch, long signature,
                                RemixMesh mesh, Throwable failure) {}
@@ -140,6 +134,8 @@ public final class LodTerrain {
     private boolean budgetWarned;
     private int settleFrame;
     private long settledState = -1;
+    /** Sections that have gone to sleep or woken, which changes what the budget has to draw. */
+    private int sleepChanges;
     private int settledCenterX;
     private int settledCenterZ;
     private double cameraX;
@@ -228,12 +224,17 @@ public final class LodTerrain {
         budget.liftRadius();
         clipGeneration = -1;
         for (LodSection section : live) {
+            if (section.asleep || !section.enabled) {
+                // What lingered is no longer drawn either.
+                sleep(section);
+                continue;
+            }
             retireInstance(section);
             section.installed = false;
             section.starved = false;
             section.clipSignature = 0;
             requestBuild(section);
-            if (section.enabled) setSwap(section, SWAP_AWAITED);
+            setSwap(section, LodSwap.AWAITED);
         }
         retirement.clear();
     }
@@ -264,6 +265,7 @@ public final class LodTerrain {
                 retireInstance(section);
                 releaseGeometry(section);
                 section.installed = false;
+                section.asleep = false;
                 section.liveIndex = -1;
                 section.inBuildQueue = false;
             }
@@ -306,9 +308,11 @@ public final class LodTerrain {
                     section.liveIndex = live.size();
                     live.add(section);
                 }
-                requestBuild(section);
             }
-            if (section.liveIndex >= 0) applyVisibility(section, api);
+            if (section.liveIndex >= 0) {
+                applyVisibility(section, api);
+                if (geometry != null && !section.asleep) requestBuild(section);
+            }
         }
         return true;
     }
@@ -316,9 +320,9 @@ public final class LodTerrain {
     private void forget(LodSection section) {
         // A closed section keeps its instance while it lingers, and gives it up when the swap ends.
         if (section.shown && section.instance != null) {
-            setSwap(section, SWAP_LINGERING);
+            setSwap(section, LodSwap.LINGERING);
         } else {
-            setSwap(section, SWAP_NONE);
+            setSwap(section, LodSwap.NONE);
             retireInstance(section);
         }
         releaseGeometry(section);
@@ -334,26 +338,53 @@ public final class LodTerrain {
     }
 
     private void applyVisibility(LodSection section, RemixAPI api) {
-        if (section.enabled) {
-            if (section.swap == SWAP_LINGERING) {
-                // Wanted again while still drawn.
-                setSwap(section, SWAP_NONE);
-            } else if (!section.installed) {
-                setSwap(section, SWAP_AWAITED);
-            } else if (overlapsAny(section, lingering)) {
-                setSwap(section, SWAP_HELD);
-                setShown(section, false, api);
-            } else {
-                setSwap(section, SWAP_NONE);
-                setShown(section, true, api);
+        switch (LodSwap.onVisibility(section)) {
+            case KEEP -> setSwap(section, LodSwap.NONE);
+            case AWAIT -> {
+                if (section.asleep) {
+                    section.asleep = false;
+                    sleepChanges++;
+                    // First: the sections it replaces stay drawn in its place until it is in.
+                    requestBuild(section, true);
+                }
+                setSwap(section, LodSwap.AWAITED);
             }
-        } else if (section.shown && section.instance != null) {
+            case SHOW -> {
+                if (overlapsAny(section, lingering)) {
+                    setSwap(section, LodSwap.HELD);
+                    setShown(section, false, api);
+                } else {
+                    setSwap(section, LodSwap.NONE);
+                    setShown(section, true, api);
+                }
+            }
             // Every hidden section lingers until the frame's events are in, since the mod may
             // hide it before it shows the sections replacing it.
-            setSwap(section, SWAP_LINGERING);
-        } else {
-            setSwap(section, SWAP_NONE);
-            setShown(section, false, api);
+            case LINGER -> setSwap(section, LodSwap.LINGERING);
+            case SLEEP -> {
+                setSwap(section, LodSwap.NONE);
+                sleep(section, api);
+            }
+        }
+    }
+
+    /**
+     * Gives up the mesh of a section the mod hides, once nothing draws it. Hidden first: a
+     * retired instance leaves the scene some frames later, and until then it would be drawn
+     * over the sections that replaced it.
+     */
+    private void sleep(LodSection section, RemixAPI api) {
+        setShown(section, false, api);
+        sleep(section);
+    }
+
+    private void sleep(LodSection section) {
+        retireInstance(section);
+        section.installed = false;
+        section.starved = false;
+        if (!section.asleep) {
+            section.asleep = true;
+            sleepChanges++;
         }
     }
 
@@ -369,17 +400,18 @@ public final class LodTerrain {
             // A lingering mesh clipped for where the camera was lies over Minecraft's terrain.
             if (frame - section.lingerSince < MAX_LINGER_FRAMES && !overlapsTerrain(section)
                     && (eventsPending || overlapsAny(section, awaited))) continue;
-            setSwap(section, SWAP_NONE);
+            setSwap(section, LodSwap.NONE);
             if (section.liveIndex < 0) {
                 retireInstance(section);
-            } else {
-                setShown(section, false, api);
+            } else if (!section.enabled) {
+                sleep(section, api);
             }
+            // Shown again by a change not yet picked up, which finds it still drawn.
         }
         for (int i = held.size() - 1; i >= 0; i--) {
             LodSection section = held.get(i);
             if (overlapsAny(section, lingering)) continue;
-            setSwap(section, SWAP_NONE);
+            setSwap(section, LodSwap.NONE);
             setShown(section, section.enabled, api);
         }
     }
@@ -388,11 +420,11 @@ public final class LodTerrain {
     private void dropSwaps() {
         for (int i = lingering.size() - 1; i >= 0; i--) {
             LodSection section = lingering.get(i);
-            setSwap(section, SWAP_NONE);
+            setSwap(section, LodSwap.NONE);
             if (section.liveIndex < 0) retireInstance(section);
         }
-        while (!awaited.isEmpty()) setSwap(awaited.get(awaited.size() - 1), SWAP_NONE);
-        while (!held.isEmpty()) setSwap(held.get(held.size() - 1), SWAP_NONE);
+        while (!awaited.isEmpty()) setSwap(awaited.get(awaited.size() - 1), LodSwap.NONE);
+        while (!held.isEmpty()) setSwap(held.get(held.size() - 1), LodSwap.NONE);
     }
 
     private void setSwap(LodSection section, byte state) {
@@ -412,14 +444,14 @@ public final class LodTerrain {
             to.add(section);
         }
         section.swap = state;
-        if (state == SWAP_LINGERING) section.lingerSince = frame;
+        if (state == LodSwap.LINGERING) section.lingerSince = frame;
     }
 
     private List<LodSection> swapList(byte state) {
         return switch (state) {
-            case SWAP_AWAITED -> awaited;
-            case SWAP_LINGERING -> lingering;
-            case SWAP_HELD -> held;
+            case LodSwap.AWAITED -> awaited;
+            case LodSwap.LINGERING -> lingering;
+            case LodSwap.HELD -> held;
             default -> null;
         };
     }
@@ -465,6 +497,8 @@ public final class LodTerrain {
         clipLevel = null;
         if (moved) revisitStarved();
         for (LodSection section : live) {
+            // Built against the clip there is when the mod shows it.
+            if (section.asleep) continue;
             long signature = clip.signature(section.minX, section.minZ, section.width);
             if (signature == section.clipSignature) continue;
             if (clip.covers(section.minX, section.minZ, section.width)) {
@@ -502,9 +536,14 @@ public final class LodTerrain {
 
     private void giveWayToTerrain(LodSection section, long signature) {
         section.serial++;
+        setSwap(section, LodSwap.NONE);
+        if (!section.enabled) {
+            // It lingered, and is no longer drawn.
+            sleep(section);
+            return;
+        }
         section.clipSignature = signature;
         section.installed = true;
-        setSwap(section, SWAP_NONE);
         retireInstance(section);
     }
 
@@ -548,7 +587,7 @@ public final class LodTerrain {
         if (!buildQueue.isEmpty() || buildsInFlight > 0) return;
         settleFrame = frame;
         // Nothing to settle again until a mesh, a section or the camera's chunk changes.
-        long state = budget.installed() * 31 + live.size();
+        long state = (budget.installed() * 31 + live.size()) * 31 + sleepChanges;
         if (state == settledState && clipCenterX == settledCenterX && clipCenterZ == settledCenterZ) return;
 
         budgeted.clear();
@@ -581,10 +620,7 @@ public final class LodTerrain {
         }
         for (int i = drawn; i < count; i++) {
             LodSection section = budgeted.get(i);
-            if (section.instance == null) continue;
-            setSwap(section, SWAP_NONE);
-            retireInstance(section);
-            section.starved = true;
+            if (section.instance != null) evict(section);
         }
         budgeted.clear();
         if (readmitted) return;
@@ -622,12 +658,22 @@ public final class LodTerrain {
         for (int i = 0; i < farthest.size() && budget.installed() + bytes > target; i++) {
             LodSection section = farthest.get(i);
             budget.evicted(distance(section));
-            setSwap(section, SWAP_NONE);
-            retireInstance(section);
-            section.starved = true;
+            evict(section);
         }
         farthest.clear();
         return budget.fits(bytes);
+    }
+
+    /** Gives up a section's mesh for want of room: starved if the mod draws it, asleep if it lingered. */
+    private void evict(LodSection section) {
+        boolean lingered = section.swap == LodSwap.LINGERING;
+        setSwap(section, LodSwap.NONE);
+        if (lingered) {
+            sleep(section);
+        } else {
+            retireInstance(section);
+            section.starved = true;
+        }
     }
 
     /** Whether a section's mesh still holds chunks the clip now gives to Minecraft's terrain. */
@@ -645,7 +691,7 @@ public final class LodTerrain {
         while (buildsInFlight < MAX_BUILDS_IN_FLIGHT && !buildQueue.isEmpty()) {
             LodSection section = buildQueue.poll();
             section.inBuildQueue = false;
-            if (section.liveIndex < 0 || section.geometry == null) continue;
+            if (section.liveIndex < 0 || section.geometry == null || section.asleep) continue;
             if (!budget.draws(distance(section))) {
                 starve(section);
                 continue;
@@ -686,8 +732,9 @@ public final class LodTerrain {
             }
             // A build overtaken by a newer request still stands nearer the truth than what it
             // replaces, and the newer one follows from the queue; dropped, sections next to
-            // chunks that kept loading never finished.
-            if (result.epoch() != epoch || section.liveIndex < 0) {
+            // chunks that kept loading never finished. One for a section since gone to sleep
+            // is dropped: it is built again when the mod shows it.
+            if (result.epoch() != epoch || section.liveIndex < 0 || section.asleep) {
                 if (result.mesh() != null) result.mesh().disposeData();
                 continue;
             }
@@ -711,9 +758,9 @@ public final class LodTerrain {
         section.clipSignature = signature;
         // Even an empty or over-budget mesh ends the wait: nothing more will come to draw.
         section.installed = true;
-        if (section.swap == SWAP_AWAITED) setSwap(section, SWAP_NONE);
-        if (section.enabled && section.swap == SWAP_NONE && overlapsAny(section, lingering)) {
-            setSwap(section, SWAP_HELD);
+        if (section.swap == LodSwap.AWAITED) setSwap(section, LodSwap.NONE);
+        if (section.enabled && section.swap == LodSwap.NONE && overlapsAny(section, lingering)) {
+            setSwap(section, LodSwap.HELD);
         }
         if (mesh == null) return;
 
@@ -731,7 +778,7 @@ public final class LodTerrain {
         RemixInstance instance = null;
         try {
             RemixMeshStore.get().create(mesh);
-            boolean visible = section.swap == SWAP_LINGERING || (section.enabled && section.swap != SWAP_HELD);
+            boolean visible = section.swap == LodSwap.LINGERING || (section.enabled && section.swap != LodSwap.HELD);
             Transform transform = Transform.identity();
             transform.setTranslation(section.minX, section.minY, section.minZ);
             instance = new RemixInstance(mesh)
@@ -760,7 +807,7 @@ public final class LodTerrain {
     private void starve(LodSection section) {
         section.starved = true;
         section.installed = true;
-        if (section.swap == SWAP_AWAITED) setSwap(section, SWAP_NONE);
+        if (section.swap == LodSwap.AWAITED) setSwap(section, LodSwap.NONE);
     }
 
     private void retireInstance(LodSection section) {

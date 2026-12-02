@@ -260,8 +260,8 @@ draws its own LODs. The API cancels its draws while Remix draws the world,
 captured or not, since they would land over the path traced frame, and its
 baked face shading while Remix draws them (`DistantHorizonsCompat`).
 `LodSection` copies each section's vertex buffers as Distant Horizons uploads
-them, and `LodTerrain` builds each
-section on low-priority threads as one retained instance, clipped to the chunk
+them, and `LodTerrain` builds each section Distant Horizons draws
+on low-priority threads as one retained instance, clipped to the chunk
 columns Minecraft's terrain draws up to its top non-empty section
 (`ChunkManager.publishedTopSectionY`), and installs it on the render thread
 under a frame budget and a mesh budget from video memory. When Distant
@@ -269,8 +269,10 @@ Horizons' range outruns that budget, `LodBudget` holds the radius the terrain
 is drawn to: an eviction pulls it in to the nearest section given up, and once
 builds are idle the sections that fit are drawn, nearest first, and those past
 them given up, so the radius settles at what the budget holds whatever order
-the sections arrived in. A section Distant Horizons hides keeps drawing while one it shows
-over the same ground awaits its mesh, so a detail swap never opens a hole.
+the sections arrived in. A section Distant Horizons hides gives up its mesh,
+keeps its copied geometry, and is built again when shown (`LodSwap`). It keeps
+drawing while one shown over the same ground awaits its mesh, so a detail swap
+never opens a hole.
 While Remix draws the world, Distant Horizons' uploads complete without GPU
 buffers (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the
 fade band out to the LOD radius, and the camera's far plane follows it. The mixin
@@ -418,6 +420,10 @@ diluting the sampler's candidate pool.
   from the sections alone, not from which of them are drawn: ground left drawn
   past what fits held it farther out after a toggle than after a launch
   (`LodBudget`, `LodTerrain.settleBudget`).
+- Only a section Distant Horizons draws, or one still drawn in its place,
+  holds an LOD mesh. Distant Horizons keeps the coarser parents of every
+  section it draws loaded and hidden, and a mesh for each took over a third of
+  the mesh budget from the ground in view (`LodSwap`, `LodTerrain.sleep`).
 - Every retained `SectionMeshData` or render-region reference is released
   exactly once: `SectionMeshData` rejects an over-release, `DirectBufferPool`
   ignores a buffer that is already idle, and `RenderRegionStoragePool` relies
