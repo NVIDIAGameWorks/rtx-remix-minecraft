@@ -108,15 +108,15 @@ Microsoft account.
 If you already run a Fabric, Forge, or NeoForge instance for Minecraft 1.21.1 in a
 launcher of your choice, you can install by hand from the release's standalone
 files on the
-[Releases page](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft/releases/latest)
-or from the corresponding JAR, Materials zip, and Showcase World zip inside
-the installer bundle. The instance needs Java 21 and the loader matching the
+[Releases page](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft/releases/latest).
+The installer bundle's internal component JARs are not directly installable;
+use the installer when downloading that bundle. The instance needs Java 21 and the loader matching the
 JAR. Fabric needs Fabric Loader 0.16.5 or newer and Fabric API
 0.116.10+1.21.1 or newer; Forge uses Forge 52.1.20 and NeoForge uses NeoForge
 21.1.265. Neither uses Fabric API.
 
-1. Copy the selected loader JAR from the release, or from the bundle's
-   `mods\<loader-id>\` folder, into the instance's `mods\` folder.
+1. Copy the selected standalone loader-and-architecture JAR from the release
+   into the instance's `mods\` folder.
    It carries the runtime and its textures and unpacks them into the game
    folder on first launch.
 2. Copy RTX Remix Materials, `RTX-Remix-Materials-<version>.zip`, into the
