@@ -13,8 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LodBudgetTest {
 
     private static final double UNLIMITED = Double.POSITIVE_INFINITY;
-    private static final boolean DRAWN = false;
-    private static final boolean STARVED = true;
 
     @Test
     void anUnfilledBudgetDrawsToAnyDistance() {
@@ -51,7 +49,6 @@ class LodBudgetTest {
         int drawn = budget.settle(
                 new double[] {10.0, 20.0, 50.0, 60.0, 70.0},
                 new long[] {30, 30, 10, 10, 30},
-                new boolean[] {DRAWN, DRAWN, STARVED, STARVED, STARVED},
                 5);
 
         assertEquals(4, drawn);
@@ -59,51 +56,58 @@ class LodBudgetTest {
     }
 
     /**
-     * Ground left drawn past the radius, from the order the sections arrived in, is given up
-     * when nearer ground needs its room, so it does not hold the radius in.
+     * A radius that was briefly larger let more ground in, with room to spare. Kept, it held
+     * the radius farther out than the same sections settle at from a fresh start.
      */
     @Test
-    void groundDrawnPastTheRadiusDoesNotCountAgainstNearerGround() {
+    void theRadiusEndsAtTheFirstSectionPastWhatFitsWhateverIsDrawnBeyondIt() {
         LodBudget budget = new LodBudget(100);
-        budget.evicted(50.0);
+        budget.evicted(200.0);
 
         int drawn = budget.settle(
-                new double[] {10.0, 50.0, 60.0, 90.0},
-                new long[] {30, 30, 30, 40},
-                new boolean[] {DRAWN, STARVED, STARVED, DRAWN},
-                4);
+                new double[] {10.0, 50.0, 60.0, 90.0, 120.0},
+                new long[] {30, 30, 30, 4, 40},
+                5);
+
+        assertEquals(4, drawn);
+        assertEquals(120.0, budget.radius());
+
+        drawn = budget.settle(
+                new double[] {10.0, 50.0, 60.0, 90.0, 120.0},
+                new long[] {30, 30, 30, 6, 40},
+                5);
 
         assertEquals(3, drawn);
+        assertEquals(90.0, budget.radius());
     }
 
     @Test
-    void theSameSectionsSettleAtTheSameDistanceWhicheverWereDrawnFirst() {
+    void theSameSectionsSettleAtTheSameDistanceWhateverTheRadiusWas() {
         double[] distances = {10.0, 20.0, 30.0};
         long[] bytes = {40, 40, 40};
 
-        LodBudget nearFirst = new LodBudget(100);
-        nearFirst.evicted(30.0);
-        int nearDrawn = nearFirst.settle(distances, bytes, new boolean[] {DRAWN, DRAWN, STARVED}, 3);
+        LodBudget pulledIn = new LodBudget(100);
+        pulledIn.evicted(10.0);
+        LodBudget leftOut = new LodBudget(100);
+        leftOut.evicted(1000.0);
 
-        LodBudget farFirst = new LodBudget(100);
-        farFirst.evicted(10.0);
-        int farDrawn = farFirst.settle(distances, bytes, new boolean[] {STARVED, DRAWN, DRAWN}, 3);
-
-        assertEquals(2, nearDrawn);
-        assertEquals(2, farDrawn);
-        assertEquals(30.0, nearFirst.radius());
+        assertEquals(2, pulledIn.settle(distances, bytes, 3));
+        assertEquals(2, leftOut.settle(distances, bytes, 3));
+        assertEquals(30.0, pulledIn.radius());
+        assertEquals(30.0, leftOut.radius());
     }
 
     @Test
-    void nothingLeftStarvedLiftsTheRadius() {
+    void sectionsThatAllFitTheBudgetAreAllDrawn() {
         LodBudget budget = new LodBudget(100);
         budget.evicted(50.0);
 
-        assertEquals(1, budget.settle(new double[] {10.0}, new long[] {60}, new boolean[] {DRAWN}, 1));
+        // Up to the whole budget, not the ceiling settling otherwise stops at.
+        assertEquals(2, budget.settle(new double[] {10.0, 60.0}, new long[] {60, 40}, 2));
         assertEquals(UNLIMITED, budget.radius());
 
         budget.evicted(50.0);
-        assertEquals(0, budget.settle(new double[0], new long[0], new boolean[0], 0));
+        assertEquals(0, budget.settle(new double[0], new long[0], 0));
         assertEquals(UNLIMITED, budget.radius());
     }
 
@@ -115,7 +119,6 @@ class LodBudgetTest {
         int drawn = budget.settle(
                 new double[] {10.0, 40.0, 60.0},
                 new long[] {90, 20, 5},
-                new boolean[] {DRAWN, STARVED, STARVED},
                 3);
 
         assertEquals(1, drawn);
@@ -126,13 +129,12 @@ class LodBudgetTest {
     @Test
     void settlingLeavesAMarginBelowTheBudgetSoItDoesNotEvictAgainAtOnce() {
         LodBudget budget = new LodBudget(100);
-        double[] distances = {10.0, 50.0};
-        boolean[] starved = {DRAWN, STARVED};
+        double[] distances = {10.0, 50.0, 90.0};
 
-        assertEquals(1, budget.settle(distances, new long[] {90, 6}, starved, 2));
+        assertEquals(1, budget.settle(distances, new long[] {90, 6, 10}, 3));
         assertEquals(50.0, budget.radius());
-        assertEquals(2, budget.settle(distances, new long[] {90, 5}, starved, 2));
-        assertEquals(UNLIMITED, budget.radius());
+        assertEquals(2, budget.settle(distances, new long[] {90, 5, 10}, 3));
+        assertEquals(90.0, budget.radius());
     }
 
     /** The radius admits a section only when it is strictly nearer, so a tie cannot be split. */
@@ -140,12 +142,11 @@ class LodBudgetTest {
     void sectionsAtOneDistanceAreDrawnTogetherOrNotAtAll() {
         LodBudget budget = new LodBudget(100);
         double[] distances = {10.0, 50.0, 50.0, 70.0};
-        boolean[] starved = {DRAWN, STARVED, STARVED, STARVED};
 
-        assertEquals(1, budget.settle(distances, new long[] {60, 20, 20, 5}, starved, 4));
+        assertEquals(1, budget.settle(distances, new long[] {60, 20, 20, 5}, 4));
         assertEquals(50.0, budget.radius());
 
-        assertEquals(3, budget.settle(distances, new long[] {60, 15, 15, 30}, starved, 4));
+        assertEquals(3, budget.settle(distances, new long[] {60, 15, 15, 30}, 4));
         assertEquals(70.0, budget.radius());
     }
 

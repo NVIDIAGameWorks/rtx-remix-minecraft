@@ -267,9 +267,9 @@ columns Minecraft's terrain draws up to its top non-empty section
 under a frame budget and a mesh budget from video memory. When Distant
 Horizons' range outruns that budget, `LodBudget` holds the radius the terrain
 is drawn to: an eviction pulls it in to the nearest section given up, and once
-builds are idle the starved sections are drawn again, nearest first, while they
-fit, so the radius settles at what the budget holds whatever order the sections
-arrived in. A section Distant Horizons hides keeps drawing while one it shows
+builds are idle the sections that fit are drawn, nearest first, and those past
+them given up, so the radius settles at what the budget holds whatever order
+the sections arrived in. A section Distant Horizons hides keeps drawing while one it shows
 over the same ground awaits its mesh, so a detail swap never opens a hole.
 While Remix draws the world, Distant Horizons' uploads complete without GPU
 buffers (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the
@@ -414,7 +414,9 @@ diluting the sampler's candidate pool.
 - The LOD budget's radius comes back out after an eviction pulls it in. The
   view fade and the far plane follow it, and a resource reload or a change of
   Distant Horizons' settings sends every section again in its own order, so a
-  radius that only shrank crept toward the camera until a relaunch
+  radius that only shrank crept toward the camera until a relaunch. It settles
+  from the sections alone, not from which of them are drawn: ground left drawn
+  past what fits held it farther out after a toggle than after a launch
   (`LodBudget`, `LodTerrain.settleBudget`).
 - Every retained `SectionMeshData` or render-region reference is released
   exactly once: `SectionMeshData` rejects an over-release, `DirectBufferPool`

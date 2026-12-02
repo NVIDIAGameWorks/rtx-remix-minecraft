@@ -12,7 +12,7 @@ package com.nvidia.rtxremix.minecraft.lod;
  * order, not nearest first, so the eviction that makes room for a near one gives up more than
  * the settled terrain needs; every resource reload and every change of the mod's settings sends
  * all of them again. A radius that only shrank crept toward the camera for as long as the game
- * ran. {@link #settle} draws the starved sections again, nearest first, while they fit.</p>
+ * ran. {@link #settle} draws the sections that fit, nearest first, and no others.</p>
  *
  * <p>Render thread only.</p>
  */
@@ -85,44 +85,45 @@ public final class LodBudget {
     }
 
     /**
-     * Settles which sections the budget draws: as many as fit, nearest first, counting every
-     * section's mesh whether it is drawn now or starved. The radius moves to the nearest
-     * section still starved past them, or lifts when none is. The caller builds again the
-     * starved ones among the sections returned.
+     * Settles which sections the budget draws: all of them when they fit, and otherwise as
+     * many as fit, nearest first, counting every section's mesh whether it is drawn now or
+     * starved. The radius moves to the first section past them, or lifts when there is none.
+     * The caller builds again the starved ones among the sections returned and gives up the
+     * drawn ones past them.
      *
-     * <p>Counting the starved along with the drawn is what makes the answer the same whatever
-     * order the sections arrived in: ground still drawn past the radius gives way when nearer
-     * ground is installed, so it does not hold the radius in. The radius admits a section only
-     * when it is strictly nearer, so sections at one distance are drawn together or not at
-     * all. Settling stops a twentieth short of the budget, half of what an eviction frees, so
-     * the two do not chase each other.</p>
+     * <p>The answer depends on the sections alone, not on which of them happen to be drawn,
+     * so the radius is the same whatever order they arrived in. Ground left drawn past what
+     * fits is given up rather than kept while it has room: a radius that was briefly larger
+     * installed more of it, and the radius then settled farther out than after a start with
+     * the same sections. The radius admits a section only when it is strictly nearer, so
+     * sections at one distance are drawn together or not at all. Settling stops a twentieth
+     * short of the budget, half of what an eviction frees, so the two do not chase each
+     * other.</p>
      *
      * @param distances each section's distance, nearest first, drawn and starved alike
      * @param bytes each one's mesh size: installed, last built, or estimated
-     * @param starved whether each one is starved
      * @param count how many entries of the arrays are in use
      * @return how many sections, from the nearest, the budget draws
      */
-    public int settle(double[] distances, long[] bytes, boolean[] starved, int count) {
-        long ceiling = max - max / 20;
-        long total = 0;
-        int drawn = 0;
-        while (drawn < count) {
-            // One group of sections at the same distance.
-            int end = drawn;
-            long group = 0;
-            while (end < count && distances[end] == distances[drawn]) group += bytes[end++];
-            if (total + group > ceiling) break;
-            total += group;
-            drawn = end;
-        }
-        radius = Double.POSITIVE_INFINITY;
-        for (int i = drawn; i < count; i++) {
-            if (starved[i]) {
-                radius = distances[i];
-                break;
+    public int settle(double[] distances, long[] bytes, int count) {
+        long all = 0;
+        for (int i = 0; i < count; i++) all += bytes[i];
+        int drawn = count;
+        if (all > max) {
+            long ceiling = max - max / 20;
+            long total = 0;
+            drawn = 0;
+            while (drawn < count) {
+                // One group of sections at the same distance.
+                int end = drawn;
+                long group = 0;
+                while (end < count && distances[end] == distances[drawn]) group += bytes[end++];
+                if (total + group > ceiling) break;
+                total += group;
+                drawn = end;
             }
         }
+        radius = drawn < count ? distances[drawn] : Double.POSITIVE_INFINITY;
         return drawn;
     }
 }

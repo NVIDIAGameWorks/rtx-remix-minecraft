@@ -151,7 +151,6 @@ public final class LodTerrain {
     private final Comparator<LodSection> nearerFirst = Comparator.comparingDouble(this::distance);
     private double[] budgetedDistances = new double[256];
     private long[] budgetedBytes = new long[256];
-    private boolean[] budgetedStarved = new boolean[256];
     private LodMeshBuilder.Clip clip = LodMeshBuilder.Clip.NONE;
     private long clipGeneration = -1;
     private int clipFrame;
@@ -538,10 +537,10 @@ public final class LodTerrain {
 
     /**
      * Once every build is in, settles what the budget draws: the sections that fit, nearest
-     * first, so the radius an eviction pulled in comes back to what the budget holds whatever
-     * order the sections arrived in. A section never built is taken to be the size of the
-     * average one drawn; if it proves larger its install makes room or starves it again, now
-     * with its size known.
+     * first, and no others, so the radius an eviction pulled in comes back to what the budget
+     * holds whatever order the sections arrived in. A section never built is taken to be the
+     * size of the average one drawn; if it proves larger its install makes room or starves it
+     * again, now with its size known.
      */
     private void settleBudget() {
         if (budget.radius() == Double.POSITIVE_INFINITY) return;
@@ -563,17 +562,15 @@ public final class LodTerrain {
         if (budgetedDistances.length < count) {
             budgetedDistances = new double[count * 2];
             budgetedBytes = new long[count * 2];
-            budgetedStarved = new boolean[count * 2];
         }
         long typical = instances > 0 ? budget.installed() / instances : 0;
         for (int i = 0; i < count; i++) {
             LodSection section = budgeted.get(i);
             budgetedDistances[i] = distance(section);
-            budgetedStarved[i] = section.starved;
             budgetedBytes[i] = section.instance != null ? section.installedBytes
                     : section.meshBytes > 0 ? section.meshBytes : typical;
         }
-        int drawn = budget.settle(budgetedDistances, budgetedBytes, budgetedStarved, count);
+        int drawn = budget.settle(budgetedDistances, budgetedBytes, count);
         boolean readmitted = false;
         for (int i = 0; i < drawn; i++) {
             LodSection section = budgeted.get(i);
@@ -581,6 +578,13 @@ public final class LodTerrain {
             section.starved = false;
             requestBuild(section);
             readmitted = true;
+        }
+        for (int i = drawn; i < count; i++) {
+            LodSection section = budgeted.get(i);
+            if (section.instance == null) continue;
+            setSwap(section, SWAP_NONE);
+            retireInstance(section);
+            section.starved = true;
         }
         budgeted.clear();
         if (readmitted) return;
