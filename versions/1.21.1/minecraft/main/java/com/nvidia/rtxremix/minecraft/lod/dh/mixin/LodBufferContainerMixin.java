@@ -17,11 +17,11 @@ import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * While capturing, Distant Horizons draws nothing, so its vertex and index
- * buffers would only hold video memory and cost the render thread their
- * uploads: the upload completes at once without them, and the section still
- * counts as uploaded for Distant Horizons' detail swaps. Turning capture off
- * rebuilds every section with real buffers.
+ * While Remix draws the world, Distant Horizons draws nothing, so its vertex
+ * and index buffers would only hold video memory and cost the render thread
+ * their uploads: the upload completes at once without them, and the section
+ * still counts as uploaded for Distant Horizons' detail swaps. Handing the
+ * world back rebuilds every section with real buffers.
  */
 @Mixin(value = LodBufferContainer.class, remap = false)
 abstract class LodBufferContainerMixin {
@@ -32,6 +32,6 @@ abstract class LodBufferContainerMixin {
                                             ArrayList<ByteBuffer> vertexBuffers,
                                             ArrayList<ByteBuffer> indexBuffers,
                                             CallbackInfoReturnable<CompletableFuture<Void>> cir) {
-        if (DistantHorizonsCompat.capturing()) cir.setReturnValue(CompletableFuture.completedFuture(null));
+        if (DistantHorizonsCompat.suppressed()) cir.setReturnValue(CompletableFuture.completedFuture(null));
     }
 }

@@ -256,9 +256,11 @@ Its public API has no access to LOD geometry, so `lod/dh/` mixes into its
 internals through a separate mixin config whose plugin,
 `DistantHorizonsMixinPlugin`, applies them only when Distant Horizons is loaded
 and every internal member they touch is present; otherwise Distant Horizons
-draws its own LODs. The API cancels its draws and its baked face shading while
-Remix draws them (`DistantHorizonsCompat`). `LodSection` copies each section's
-vertex buffers as Distant Horizons uploads them, and `LodTerrain` builds each
+draws its own LODs. The API cancels its draws while Remix draws the world,
+captured or not, since they would land over the path traced frame, and its
+baked face shading while Remix draws them (`DistantHorizonsCompat`).
+`LodSection` copies each section's vertex buffers as Distant Horizons uploads
+them, and `LodTerrain` builds each
 section on low-priority threads as one retained instance, clipped to the chunk
 columns Minecraft's terrain draws up to its top non-empty section
 (`ChunkManager.publishedTopSectionY`), and installs it on the render thread
@@ -269,9 +271,9 @@ builds are idle the starved sections are drawn again, nearest first, while they
 fit, so the radius settles at what the budget holds whatever order the sections
 arrived in. A section Distant Horizons hides keeps drawing while one it shows
 over the same ground awaits its mesh, so a detail swap never opens a hole.
-While capture is on, Distant Horizons' uploads complete without GPU buffers
-(`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the fade
-band out to the LOD radius, and the camera's far plane follows it. The mixin
+While Remix draws the world, Distant Horizons' uploads complete without GPU
+buffers (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the
+fade band out to the LOD radius, and the camera's far plane follows it. The mixin
 config is registered for Fabric and NeoForge, the loaders Distant Horizons has
 a 1.21.1 build for. Its one JAR for both holds the classes that differ between
 them side by side, NeoForge's with a `_neoforge` suffix; of the capture's
@@ -401,6 +403,10 @@ diluting the sampler's candidate pool.
   applies unless `DistantHorizonsMixinPlugin` found every internal it relies
   on, so the mod loads, and Distant Horizons draws for itself, whatever its
   version (`DistantHorizonsMixinPlugin`).
+- Distant Horizons draws nothing while Remix draws the world, whether or not
+  its terrain is captured. With LOD Terrain off it rasterized its LODs and
+  clouds over the path traced frame (`LodTerrain.update`,
+  `DistantHorizonsCompat`).
 - The cancel of vanilla's terrain layers stays behind other mods' hooks at the
   head of `LevelRenderer.renderSectionLayer`. Which of two head hooks runs
   first differs between loaders, and ahead of Distant Horizons' it left no LOD

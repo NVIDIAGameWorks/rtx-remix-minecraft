@@ -22,42 +22,48 @@ public final class DistantHorizonsCompat {
     /** Shown in Distant Horizons' menu beside the options this mod overrides. */
     private static final String OWNER = "RTX Remix";
 
-    private static volatile boolean capturing;
+    private static volatile boolean suppressed;
+    private static boolean capturing;
     private static boolean eventsBound;
     private static IDhApiConfigValue<Integer> renderDistance;
 
     private DistantHorizonsCompat() {}
 
     /**
-     * Render thread. While capturing, Distant Horizons stops drawing (Remix
-     * draws its LODs) and stops baking face shading into their colours (Remix
-     * lights them). Either way it rebuilds every section, which is how a
-     * capture that starts late receives the sections already built.
+     * Render thread, on a change to either. {@code suppressed} is whether Remix
+     * draws the world: Distant Horizons then draws nothing, since its LODs
+     * would be rasterized over the path traced frame, and uploads no buffers
+     * to draw them from. {@code capturing} is whether Remix draws the LODs as
+     * well: Distant Horizons then stops baking face shading into their
+     * colours, since Remix lights them. Either way it rebuilds every section,
+     * which is how a capture that starts late receives the sections already
+     * built, and how Distant Horizons gets its buffers back.
      */
-    public static void setCapturing(boolean on) {
-        capturing = on;
+    public static void set(boolean suppressed, boolean capturing) {
+        DistantHorizonsCompat.suppressed = suppressed;
         if (!eventsBound) {
             eventsBound = true;
             DhApi.events.bind(DhApiBeforeRenderEvent.class, new CancelRender());
             DhApi.events.bind(DhApiBeforeDeferredRenderEvent.class, new CancelDeferredRender());
         }
         IDhApiConfig configs = DhApi.Delayed.configs;
-        if (configs != null) {
+        if (configs != null && capturing != DistantHorizonsCompat.capturing) {
             IDhApiConfigValue<EDhApiLodShading> shading = configs.graphics().lodShading();
-            if (on) {
+            if (capturing) {
                 shading.setValue(EDhApiLodShading.DISABLED, OWNER);
             } else {
                 shading.clearValue();
             }
+            DistantHorizonsCompat.capturing = capturing;
         }
         if (DhApi.Delayed.renderProxy != null) {
             DhApi.Delayed.renderProxy.clearRenderDataCache();
         }
     }
 
-    /** Any thread. Whether Remix draws the LODs in place of Distant Horizons. */
-    public static boolean capturing() {
-        return capturing;
+    /** Any thread. Whether Remix draws the world, so that Distant Horizons draws nothing. */
+    public static boolean suppressed() {
+        return suppressed;
     }
 
     /** Distant Horizons' LOD render radius in chunks, or 0 before it has started. */
@@ -75,14 +81,14 @@ public final class DistantHorizonsCompat {
     private static final class CancelRender extends DhApiBeforeRenderEvent {
         @Override
         public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
-            if (capturing) event.cancelEvent();
+            if (suppressed) event.cancelEvent();
         }
     }
 
     private static final class CancelDeferredRender extends DhApiBeforeDeferredRenderEvent {
         @Override
         public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
-            if (capturing) event.cancelEvent();
+            if (suppressed) event.cancelEvent();
         }
     }
 }

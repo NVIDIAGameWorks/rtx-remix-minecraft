@@ -128,6 +128,8 @@ public final class LodTerrain {
     private boolean enabled = true;
     private int frame;
     private boolean capturing;
+    /** Whether Remix draws the world, so the LOD mod draws nothing, captured or not. */
+    private boolean remixDraws;
     private int epoch;
     private int buildsInFlight;
     /**
@@ -184,12 +186,21 @@ public final class LodTerrain {
     /**
      * Render thread, once per frame. {@code cameraX} and {@code cameraZ} are the
      * camera's world position; {@code active} is whether Remix draws the world
-     * this frame, and while it is false the LOD mod draws for itself.
+     * this frame. While it is false the LOD mod draws for itself; while it is
+     * true the LOD mod draws nothing, whether or not its terrain is captured,
+     * since what it drew would lie over the path traced frame.
      */
     public void update(RemixAPI api, double cameraX, double cameraZ, BlockTextureManager textures,
                        boolean active, ChunkManager terrain) {
-        boolean wanted = DistantHorizonsMixinPlugin.active() && enabled && active && terrain != null;
-        if (wanted != capturing) setCapturing(wanted);
+        boolean present = DistantHorizonsMixinPlugin.active();
+        boolean wanted = present && enabled && active && terrain != null;
+        boolean handover = present && active != remixDraws;
+        if (handover) remixDraws = active;
+        if (wanted != capturing) {
+            setCapturing(wanted);
+        } else if (handover) {
+            DistantHorizonsCompat.set(remixDraws, capturing);
+        }
         boolean eventsPending = drainEvents(api);
         // Also frees what finishes after a stop: a stop makes every build stale.
         installBuilds(api);
@@ -265,8 +276,9 @@ public final class LodTerrain {
         }
         LOGGER.info("LOD terrain capture {}", on ? "started" : "stopped");
         // Starting asks the mod to rebuild every section so the copies arrive;
-        // stopping hands it back its own shading and drawing.
-        DistantHorizonsCompat.setCapturing(on);
+        // stopping hands it back its own shading, and its drawing once Remix
+        // no longer draws the world.
+        DistantHorizonsCompat.set(remixDraws, on);
     }
 
     /** Render thread. The mesh budget for this card's video memory, or the most without NVIDIA's query. */
