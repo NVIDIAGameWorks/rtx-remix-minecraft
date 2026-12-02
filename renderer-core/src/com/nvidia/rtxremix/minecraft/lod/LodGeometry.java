@@ -21,6 +21,7 @@ final class LodGeometry {
     final ByteBuffer data;
     final int quadCount;
     private final AtomicInteger refs = new AtomicInteger(1);
+    private volatile int[] waterQuads;
 
     private LodGeometry(ByteBuffer data, int quadCount) {
         this.data = data;
@@ -35,6 +36,30 @@ final class LodGeometry {
         put(data, transparent);
         data.flip();
         return new LodGeometry(data, bytes / LodMeshBuilder.DH_QUAD_BYTES);
+    }
+
+    /**
+     * The quads of water, by index, found on first use, so a section's water can be built
+     * without reading its ground. Any thread holding a reference.
+     */
+    int[] waterQuads() {
+        int[] quads = waterQuads;
+        if (quads != null) return quads;
+        int count = 0;
+        for (int quad = 0; quad < quadCount; quad++) {
+            if (isWater(quad)) count++;
+        }
+        quads = new int[count];
+        for (int quad = 0, next = 0; next < count; quad++) {
+            if (isWater(quad)) quads[next++] = quad;
+        }
+        waterQuads = quads;
+        return quads;
+    }
+
+    private boolean isWater(int quad) {
+        return data.get(quad * LodMeshBuilder.DH_QUAD_BYTES + LodMeshBuilder.MATERIAL_OFFSET)
+                == LodMeshBuilder.WATER_MATERIAL;
     }
 
     void retain() {

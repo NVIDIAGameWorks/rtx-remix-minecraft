@@ -12,9 +12,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LodMeshBuilderTest {
@@ -113,6 +115,44 @@ class LodMeshBuilderTest {
         assertFalse(holed.covers(0, 0, 32), "a chunk Minecraft has not drawn keeps its LOD");
         assertTrue(holed.covers(-32, -32, 32));
         assertFalse(holed.clips(5, 0), "nothing past the window is clipped");
+    }
+
+    @Test
+    void waterAloneIsRecutWithoutTheGround() {
+        ByteBuffer dh = quads(2);
+        // World x 0..64 on chunk row z = 0: chunks 0 to 3, the seabed and the water over it.
+        top(dh, 0, 64, 50, 0, 16, STONE, 1, 1, 1);
+        top(dh, 0, 64, 63, 0, 16, LodMeshBuilder.WATER_MATERIAL, 0x20, 0x40, 0xC0);
+        dh.flip();
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of());
+        try {
+            assertArrayEquals(new int[] {1}, geometry.waterQuads());
+
+            LodMeshBuilder.convertWater(geometry, LodMeshBuilder.Clip.disk(0, 0, 1), 0, 0, water);
+        } finally {
+            geometry.release();
+        }
+
+        assertEquals(1, water.quads, "chunks 2 and 3 stay one quad");
+        assertEquals(32f, minLocal(water, 0));
+        assertEquals(64f, maxLocal(water, 0));
+        assertEquals(0, ground.quads, "the seabed is not built again");
+    }
+
+    @Test
+    void aClipTakesTheColumnsDrawnSinceItWasMade() {
+        LodMeshBuilder.Clip clip = LodMeshBuilder.Clip.of(0, 0, 4, (x, z) -> x < 0);
+        assertTrue(clip.contains(4, -4));
+        assertFalse(clip.contains(5, 0), "past the window");
+
+        LodMeshBuilder.Clip grown = clip.with(new int[] {1, 9, -1}, new int[] {1, 0, 0}, 3);
+
+        assertTrue(grown.clips(1, 1));
+        assertFalse(grown.clips(9, 0), "a column past the window is not the clip's to take");
+        assertFalse(clip.clips(1, 1), "builds in flight keep the clip they were given");
+        assertEquals(LodMeshBuilder.Clip.of(0, 0, 4, (x, z) -> x < 0 || (x == 1 && z == 1)).signature(0, 0, 64),
+                grown.signature(0, 0, 64));
+        assertSame(clip, clip.with(new int[] {-1, 9}, new int[] {0, 0}, 2), "nothing new, nothing made");
     }
 
     private void convert(ByteBuffer dh, LodMeshBuilder.Clip clip, int originX, int originZ) {

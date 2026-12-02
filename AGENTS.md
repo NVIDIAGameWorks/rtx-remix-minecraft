@@ -272,7 +272,10 @@ them given up, so the radius settles at what the budget holds whatever order
 the sections arrived in. A section Distant Horizons hides gives up its mesh,
 keeps its copied geometry, and is built again when shown (`LodSwap`). It keeps
 drawing while one shown over the same ground awaits its mesh, so a detail swap
-never opens a hole.
+never opens a hole. A section's water is an instance apart from its ground:
+the ground waits for a builder thread when Minecraft's terrain draws one of its
+columns, and the water is cut to the clip on the render thread in that frame,
+from the columns `ChunkManager.publishedColumn` lists.
 While Remix draws the world, Distant Horizons' uploads complete without GPU
 buffers (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the
 fade band out to the LOD radius, and the camera's far plane follows it. The mixin
@@ -420,6 +423,11 @@ diluting the sampler's candidate pool.
   from the sections alone, not from which of them are drawn: ground left drawn
   past what fits held it farther out after a toggle than after a launch
   (`LodBudget`, `LodTerrain.settleBudget`).
+- LOD water never lies under a column Minecraft's terrain draws, not for a
+  frame. Remix takes each water surface a ray crosses as the other side of the
+  water, so the two cancel and the column shows its bed through clear water;
+  when the water waited for a builder thread with the ground, columns over
+  water flashed as they were drawn (`LodTerrain.recutWater`, `LodMeshBuilder`).
 - Only a section Distant Horizons draws, or one still drawn in its place,
   holds an LOD mesh. Distant Horizons keeps the coarser parents of every
   section it draws loaded and hidden, and a mesh for each took over a third of

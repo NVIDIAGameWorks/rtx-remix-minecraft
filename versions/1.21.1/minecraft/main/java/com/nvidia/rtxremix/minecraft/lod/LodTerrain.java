@@ -25,6 +25,7 @@ import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsCompat;
 import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsMixinPlugin;
 import com.nvidia.rtxremix.minecraft.profiling.PerformanceTimer;
 import com.nvidia.rtxremix.minecraft.terrain.ChunkManager;
+import com.nvidia.rtxremix.minecraft.terrain.ColumnPublicationOrchestrator;
 import com.nvidia.rtxremix.minecraft.terrain.TerrainAssetRetirementQueue;
 import com.nvidia.rtxremix.minecraft.terrain.TerrainNativeCallStats;
 import com.nvidia.rtxremix.minecraft.texture.BlockTextureManager;
@@ -59,6 +60,11 @@ import java.util.concurrent.Executors;
  * frame budget as one instance, submitted where it is created and again only
  * when it is shown or hidden. Moving into a new chunk rebuilds just the sections
  * whose clipped chunks change.
+ *
+ * <p>A section's water is an instance of its own, cut to the clip on the render
+ * thread in the frame Minecraft's terrain draws a chunk of it, while its ground
+ * waits for a builder thread. LOD water left under Minecraft's for those frames
+ * showed the chunk's bed through clear water ({@link LodMeshBuilder}).
  *
  * <p>A section the mod hides keeps its geometry and gives up its mesh, so the
  * mesh budget is spent on ground that is drawn ({@link LodSwap}). Its mesh is
@@ -98,7 +104,7 @@ public final class LodTerrain {
     private static final int MAX_LINGER_FRAMES = 600;
 
     private record BuildResult(LodSection section, int serial, int epoch, long signature,
-                               RemixMesh mesh, Throwable failure) {}
+                               LodMeshBuilder.Meshes meshes, Throwable failure) {}
 
     private final ExecutorService builder = Executors.newFixedThreadPool(BUILD_THREADS, runnable -> {
         Thread thread = new Thread(runnable, "RTX LOD Mesh Builder");
@@ -152,6 +158,10 @@ public final class LodTerrain {
     private int clipFrame;
     private int clipCenterX = Integer.MIN_VALUE;
     private int clipCenterZ = Integer.MIN_VALUE;
+    /** How many of the terrain's publications the clip has taken in. */
+    private long clipPublished;
+    private final int[] publishedX = new int[ColumnPublicationOrchestrator.RECENT_PUBLISHED];
+    private final int[] publishedZ = new int[ColumnPublicationOrchestrator.RECENT_PUBLISHED];
     /** The terrain {@link #updateClip} reads, behind a predicate made once. */
     private ChunkManager clipTerrain;
     private ClientLevel clipLevel;
@@ -197,16 +207,17 @@ public final class LodTerrain {
             DistantHorizonsCompat.set(remixDraws, capturing);
         }
         boolean eventsPending = drainEvents(api);
+        RemixMaterial water = textures != null ? textures.getWaterSurfaceMaterial() : null;
         // Also frees what finishes after a stop: a stop makes every build stale.
-        installBuilds(api);
+        installBuilds(api, water);
         if (!capturing) return;
 
         frame++;
         this.cameraX = cameraX;
         this.cameraZ = cameraZ;
         resolveSwaps(api, eventsPending);
-        updateClip(terrain);
-        startBuilds(textures);
+        updateClip(terrain, api, water);
+        startBuilds(water);
         settleBudget();
         retirement.drainFrame();
         timer.count(cntAwaited, awaited.size());
@@ -233,6 +244,7 @@ public final class LodTerrain {
             section.installed = false;
             section.starved = false;
             section.clipSignature = 0;
+            section.waterSignature = 0;
             requestBuild(section);
             setSwap(section, LodSwap.AWAITED);
         }
@@ -319,7 +331,7 @@ public final class LodTerrain {
 
     private void forget(LodSection section) {
         // A closed section keeps its instance while it lingers, and gives it up when the swap ends.
-        if (section.shown && section.instance != null) {
+        if (section.shown && section.hasMesh()) {
             setSwap(section, LodSwap.LINGERING);
         } else {
             setSwap(section, LodSwap.NONE);
@@ -468,46 +480,126 @@ public final class LodTerrain {
     }
 
     private static void setShown(LodSection section, boolean shown, RemixAPI api) {
-        if (section.instance == null || section.shown == shown) return;
-        section.instance.setCategoryFlags(shown ? 0 : InstanceCategoryBit.HIDDEN);
-        section.instance.drawFast(api);
+        if (!section.hasMesh() || section.shown == shown) return;
+        setShown(section.instance, shown, api);
+        setShown(section.waterInstance, shown, api);
         section.shown = shown;
     }
 
+    private static void setShown(RemixInstance instance, boolean shown, RemixAPI api) {
+        if (instance == null) return;
+        instance.setCategoryFlags(shown ? 0 : InstanceCategoryBit.HIDDEN);
+        instance.drawFast(api);
+    }
+
     /**
-     * Follows the columns Minecraft's terrain draws: on any change, every few frames while
-     * chunks load, sections whose share of them changed are rebuilt first, and those wholly
-     * drawn give way at once.
+     * Follows the columns Minecraft's terrain draws. The whole clip is made again on any change,
+     * every few frames while chunks load: sections whose share of the columns changed are
+     * rebuilt first, and those wholly drawn give way at once. Between those, the columns
+     * published this frame join the clip and the water over them is cut away now.
      */
-    private void updateClip(ChunkManager terrain) {
+    private void updateClip(ChunkManager terrain, RemixAPI api, RemixMaterial water) {
         int centerX = ((int) Math.floor(cameraX)) >> 4;
         int centerZ = ((int) Math.floor(cameraZ)) >> 4;
         long generation = terrain.drawnGeneration();
+        long published = terrain.publishedCount();
         boolean moved = centerX != clipCenterX || centerZ != clipCenterZ;
-        if (!moved && (generation == clipGeneration || frame - clipFrame < CLIP_INTERVAL_FRAMES)) return;
-        clipGeneration = generation;
-        clipFrame = frame;
-        clipCenterX = centerX;
-        clipCenterZ = centerZ;
-        // Minecraft draws no chunk past its render distance, give or take one.
+        boolean whole = moved || (generation != clipGeneration && frame - clipFrame >= CLIP_INTERVAL_FRAMES);
+        if (!whole && published == clipPublished) return;
+        // Further behind than the terrain remembers, as after a stop: start over.
+        long unseen = published - clipPublished;
+        whole |= unseen < 0 || unseen > ColumnPublicationOrchestrator.RECENT_PUBLISHED;
+
         clipTerrain = terrain;
         clipLevel = Minecraft.getInstance().level;
-        clip = LodMeshBuilder.Clip.of(centerX, centerZ, ClientViewDistance.chunks() + 2, columnDrawn);
+        LodMeshBuilder.Clip previous = clip;
+        if (whole) {
+            clipGeneration = generation;
+            clipFrame = frame;
+            clipCenterX = centerX;
+            clipCenterZ = centerZ;
+            // Minecraft draws no chunk past its render distance, give or take one.
+            clip = LodMeshBuilder.Clip.of(centerX, centerZ, ClientViewDistance.chunks() + 2, columnDrawn);
+        } else {
+            clip = withPublished(terrain, published);
+        }
+        clipPublished = published;
         clipTerrain = null;
         clipLevel = null;
         if (moved) revisitStarved();
+        if (!whole && clip == previous) return;
+
         for (LodSection section : live) {
             // Built against the clip there is when the mod shows it.
             if (section.asleep) continue;
             long signature = clip.signature(section.minX, section.minZ, section.width);
-            if (signature == section.clipSignature) continue;
-            if (clip.covers(section.minX, section.minZ, section.width)) {
+            boolean groundStale = signature != section.clipSignature;
+            if (!groundStale && signature == section.waterSignature) continue;
+            if (groundStale && clip.covers(section.minX, section.minZ, section.width)) {
                 giveWayToTerrain(section, signature);
-            } else {
-                // It meets Minecraft's terrain, over it or short of it, until rebuilt.
-                requestBuild(section, true);
+                continue;
             }
+            if (signature != section.waterSignature) recutWater(section, signature, api, water);
+            // The ground meets Minecraft's terrain, over it or short of it, until rebuilt.
+            if (groundStale && whole) requestBuild(section, true);
         }
+    }
+
+    /** The clip with the columns published since it was last brought up to date that are now drawn. */
+    private LodMeshBuilder.Clip withPublished(ChunkManager terrain, long published) {
+        int count = 0;
+        for (long index = clipPublished; index < published; index++) {
+            long column = terrain.publishedColumn(index);
+            int cx = (int) (column >> 32);
+            int cz = (int) column;
+            if (!clip.contains(cx, cz) || clip.clips(cx, cz) || !isColumnDrawn(cx, cz)) continue;
+            publishedX[count] = cx;
+            publishedZ[count] = cz;
+            count++;
+        }
+        return count == 0 ? clip : clip.with(publishedX, publishedZ, count);
+    }
+
+    /**
+     * Cuts a section's water to the clip, here and now rather than on a builder thread. Remix
+     * takes each water surface a ray crosses as the other side of the water, so LOD water left
+     * under a chunk Minecraft's terrain has begun to draw cancels that chunk's water, and for
+     * the frames a rebuild takes the chunk showed its bed through clear water. The ground
+     * beneath can wait: Minecraft's covers it.
+     */
+    private void recutWater(LodSection section, long signature, RemixAPI api, RemixMaterial water) {
+        section.waterSignature = signature;
+        if (section.waterInstance == null || section.geometry == null || water == null) return;
+        RemixMesh mesh = LodMeshBuilder.buildWater(section.geometry, clip, section.minX, section.minZ, water);
+        boolean visible = section.shown;
+        retireWater(section, api);
+        if (mesh != null) placeWater(section, mesh, visible, api);
+    }
+
+    private void placeWater(LodSection section, RemixMesh mesh, boolean visible, RemixAPI api) {
+        long bytes = mesh.estimatedNativeBytes();
+        RemixInstance instance = place(section, mesh, visible, api);
+        if (instance == null) return;
+        section.waterInstance = instance;
+        section.waterBytes = bytes;
+        section.installedBytes += bytes;
+        section.shown = visible;
+        budget.added(bytes);
+    }
+
+    /**
+     * Hidden first: a retired instance leaves the scene some frames later, and until then it
+     * would lie under the water that replaces it, each cancelling the other.
+     */
+    private void retireWater(LodSection section, RemixAPI api) {
+        if (section.waterInstance == null) return;
+        setShown(section.waterInstance, false, api);
+        retirement.retire(section.waterInstance);
+        budget.removed(section.waterBytes);
+        section.installedBytes -= section.waterBytes;
+        section.waterBytes = 0;
+        section.waterInstance = null;
+        if (section.instance == null) section.shown = false;
     }
 
     /**
@@ -543,6 +635,7 @@ public final class LodTerrain {
             return;
         }
         section.clipSignature = signature;
+        section.waterSignature = signature;
         section.installed = true;
         retireInstance(section);
     }
@@ -593,8 +686,8 @@ public final class LodTerrain {
         budgeted.clear();
         int instances = 0;
         for (LodSection section : live) {
-            if (section.instance != null) instances++;
-            if (section.instance != null || section.starved) budgeted.add(section);
+            if (section.hasMesh()) instances++;
+            if (section.hasMesh() || section.starved) budgeted.add(section);
         }
         budgeted.sort(nearerFirst);
         int count = budgeted.size();
@@ -606,7 +699,7 @@ public final class LodTerrain {
         for (int i = 0; i < count; i++) {
             LodSection section = budgeted.get(i);
             budgetedDistances[i] = distance(section);
-            budgetedBytes[i] = section.instance != null ? section.installedBytes
+            budgetedBytes[i] = section.hasMesh() ? section.installedBytes
                     : section.meshBytes > 0 ? section.meshBytes : typical;
         }
         int drawn = budget.settle(budgetedDistances, budgetedBytes, count);
@@ -620,7 +713,7 @@ public final class LodTerrain {
         }
         for (int i = drawn; i < count; i++) {
             LodSection section = budgeted.get(i);
-            if (section.instance != null) evict(section);
+            if (section.hasMesh()) evict(section);
         }
         budgeted.clear();
         if (readmitted) return;
@@ -651,7 +744,7 @@ public final class LodTerrain {
     private boolean makeRoom(double distance, long bytes) {
         farthest.clear();
         for (LodSection section : live) {
-            if (section.instance != null && distance(section) > distance) farthest.add(section);
+            if (section.hasMesh() && distance(section) > distance) farthest.add(section);
         }
         farthest.sort(fartherFirst);
         long target = budget.evictionTarget();
@@ -682,10 +775,9 @@ public final class LodTerrain {
                 && clip.signature(section.minX, section.minZ, section.width) != section.clipSignature;
     }
 
-    private void startBuilds(BlockTextureManager textures) {
+    private void startBuilds(RemixMaterial water) {
         if (buildQueue.isEmpty() || buildsInFlight >= MAX_BUILDS_IN_FLIGHT) return;
         RemixMaterial ground = groundMaterial();
-        RemixMaterial water = textures != null ? textures.getWaterSurfaceMaterial() : null;
         if (ground == null) return;
 
         while (buildsInFlight < MAX_BUILDS_IN_FLIGHT && !buildQueue.isEmpty()) {
@@ -705,22 +797,22 @@ public final class LodTerrain {
             long signature = buildClip.signature(section.minX, section.minZ, section.width);
             buildsInFlight++;
             builder.execute(() -> {
-                RemixMesh mesh = null;
+                LodMeshBuilder.Meshes meshes = LodMeshBuilder.Meshes.NONE;
                 Throwable failure = null;
                 try {
-                    mesh = LodMeshBuilder.build(geometry, buildClip, section.minX, section.minZ,
+                    meshes = LodMeshBuilder.build(geometry, buildClip, section.minX, section.minZ,
                             ground, water);
                 } catch (Throwable t) {
                     failure = t;
                 } finally {
                     geometry.release();
                 }
-                completed.add(new BuildResult(section, serial, buildEpoch, signature, mesh, failure));
+                completed.add(new BuildResult(section, serial, buildEpoch, signature, meshes, failure));
             });
         }
     }
 
-    private void installBuilds(RemixAPI api) {
+    private void installBuilds(RemixAPI api, RemixMaterial water) {
         long deadline = System.nanoTime() + INSTALL_BUDGET_NS;
         BuildResult result;
         while ((result = completed.poll()) != null) {
@@ -735,7 +827,7 @@ public final class LodTerrain {
             // chunks that kept loading never finished. One for a section since gone to sleep
             // is dropped: it is built again when the mod shows it.
             if (result.epoch() != epoch || section.liveIndex < 0 || section.asleep) {
-                if (result.mesh() != null) result.mesh().disposeData();
+                result.meshes().disposeData();
                 continue;
             }
             // Built against a clip that has moved on. The clip may since have given the whole
@@ -743,42 +835,71 @@ public final class LodTerrain {
             // over that terrain for good.
             long current = clip.signature(section.minX, section.minZ, section.width);
             if (result.signature() != current && clip.covers(section.minX, section.minZ, section.width)) {
-                if (result.mesh() != null) result.mesh().disposeData();
+                result.meshes().disposeData();
                 giveWayToTerrain(section, current);
                 continue;
             }
-            install(section, result.mesh(), result.signature(), api);
+            install(section, result.meshes(), result.signature(), current, api, water);
             if (result.signature() != current) requestBuild(section, true);
             if (System.nanoTime() >= deadline) return;
         }
     }
 
-    private void install(LodSection section, RemixMesh mesh, long signature, RemixAPI api) {
+    /** {@code current} is the signature of the clip there is now, which the build's may trail. */
+    private void install(LodSection section, LodMeshBuilder.Meshes meshes, long signature, long current,
+                         RemixAPI api, RemixMaterial water) {
+        retireWater(section, api);
         retireInstance(section);
         section.clipSignature = signature;
+        section.waterSignature = signature;
         // Even an empty or over-budget mesh ends the wait: nothing more will come to draw.
         section.installed = true;
         if (section.swap == LodSwap.AWAITED) setSwap(section, LodSwap.NONE);
         if (section.enabled && section.swap == LodSwap.NONE && overlapsAny(section, lingering)) {
             setSwap(section, LodSwap.HELD);
         }
-        if (mesh == null) return;
+        RemixMesh ground = meshes.ground();
+        RemixMesh waterMesh = meshes.water();
+        if (waterMesh != null && signature != current && water != null && section.geometry != null) {
+            // The ground may trail the clip until its next build. The water may not.
+            waterMesh.disposeData();
+            waterMesh = LodMeshBuilder.buildWater(section.geometry, clip, section.minX, section.minZ, water);
+            section.waterSignature = current;
+        }
+        if (ground == null && waterMesh == null) return;
 
-        long bytes = mesh.estimatedNativeBytes();
+        long bytes = (ground != null ? ground.estimatedNativeBytes() : 0)
+                + (waterMesh != null ? waterMesh.estimatedNativeBytes() : 0);
         section.meshBytes = bytes;
         double distance = distance(section);
         boolean fits = budget.draws(distance) && (budget.fits(bytes) || makeRoom(distance, bytes));
         if (!fits) {
             // Nothing farther was left to give up for it, so the radius ends here.
             if (budget.draws(distance)) budget.evicted(distance);
-            mesh.disposeData();
+            if (ground != null) ground.disposeData();
+            if (waterMesh != null) waterMesh.disposeData();
             starve(section);
             return;
         }
+        boolean visible = section.swap == LodSwap.LINGERING || (section.enabled && section.swap != LodSwap.HELD);
+        if (ground != null) {
+            long groundBytes = ground.estimatedNativeBytes();
+            RemixInstance instance = place(section, ground, visible, api);
+            if (instance != null) {
+                section.instance = instance;
+                section.installedBytes += groundBytes;
+                section.shown = visible;
+                budget.added(groundBytes);
+            }
+        }
+        if (waterMesh != null) placeWater(section, waterMesh, visible, api);
+    }
+
+    /** Puts a mesh in the scene as an instance of a section, or disposes of it and returns null. */
+    private RemixInstance place(LodSection section, RemixMesh mesh, boolean visible, RemixAPI api) {
         RemixInstance instance = null;
         try {
             RemixMeshStore.get().create(mesh);
-            boolean visible = section.swap == LodSwap.LINGERING || (section.enabled && section.swap != LodSwap.HELD);
             Transform transform = Transform.identity();
             transform.setTranslation(section.minX, section.minY, section.minZ);
             instance = new RemixInstance(mesh)
@@ -788,10 +909,7 @@ public final class LodTerrain {
                     .setDoubleSided(true);
             RemixInstanceStore.get().create(instance);
             instance.drawFast(api);
-            section.instance = instance;
-            section.shown = visible;
-            section.installedBytes = bytes;
-            budget.added(bytes);
+            return instance;
         } catch (RuntimeException e) {
             LOGGER.error("LOD terrain install failed at {}, {}", section.minX, section.minZ, e);
             if (instance != null) {
@@ -800,6 +918,7 @@ public final class LodTerrain {
                 retirement.retire(mesh);
             }
             mesh.disposeData();
+            return null;
         }
     }
 
@@ -811,11 +930,14 @@ public final class LodTerrain {
     }
 
     private void retireInstance(LodSection section) {
-        if (section.instance == null) return;
-        retirement.retire(section.instance);
+        if (!section.hasMesh()) return;
+        if (section.instance != null) retirement.retire(section.instance);
+        if (section.waterInstance != null) retirement.retire(section.waterInstance);
         budget.removed(section.installedBytes);
         section.instance = null;
+        section.waterInstance = null;
         section.installedBytes = 0;
+        section.waterBytes = 0;
         section.shown = false;
     }
 

@@ -14,8 +14,6 @@ import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Turns one LOD section's quads into a Remix mesh in section-local space.
@@ -31,11 +29,19 @@ import java.util.List;
  * merged quad split along chunk borders, so the two never draw the same
  * ground. What the clip leaves overlapping is sunk just below Minecraft's
  * surfaces.
+ *
+ * <p>Water is a mesh of its own. Remix takes each water surface a ray crosses
+ * as the other side of the water, so LOD water left under Minecraft's cancels
+ * it, and the chunk shows its bed through clear water. The ground can wait a
+ * few frames for a builder thread; the water is cut again at once
+ * ({@link #buildWater}).
  */
 final class LodMeshBuilder {
 
     static final int DH_VERTEX_BYTES = 16;
     static final int DH_QUAD_BYTES = 4 * DH_VERTEX_BYTES;
+    /** Where a quad's first vertex holds its block material id. */
+    static final int MATERIAL_OFFSET = 12;
     /** {@code EDhApiBlockMaterial.WATER}. */
     static final int WATER_MATERIAL = 12;
     static final float SINK = 1f / 32f;
@@ -93,6 +99,28 @@ final class LodMeshBuilder {
         }
 
         /** Every chunk within a radius of a centre chunk. */
+        /**
+         * This clip and the chunks given as well, less those outside its window; this clip
+         * itself when it gains none. Builds in flight keep the clip they were given.
+         */
+        Clip with(int[] chunkXs, int[] chunkZs, int count) {
+            long[] grown = null;
+            for (int n = 0; n < count; n++) {
+                if (!contains(chunkXs[n], chunkZs[n]) || clips(chunkXs[n], chunkZs[n])) continue;
+                if (grown == null) grown = bits.clone();
+                int i = (chunkZs[n] - originZ) * size + chunkXs[n] - originX;
+                grown[i >> 6] |= 1L << i;
+            }
+            return grown == null ? this : new Clip(originX, originZ, size, grown);
+        }
+
+        /** Whether a chunk lies in the window, where this clip says what Minecraft's terrain draws. */
+        boolean contains(int chunkX, int chunkZ) {
+            int x = chunkX - originX;
+            int z = chunkZ - originZ;
+            return x >= 0 && z >= 0 && x < size && z < size;
+        }
+
         static Clip disk(int centerX, int centerZ, int radius) {
             long squared = (long) radius * radius;
             return of(centerX, centerZ, radius, (x, z) -> {
@@ -103,10 +131,8 @@ final class LodMeshBuilder {
         }
 
         boolean clips(int chunkX, int chunkZ) {
-            int x = chunkX - originX;
-            int z = chunkZ - originZ;
-            if (x < 0 || z < 0 || x >= size || z >= size) return false;
-            int i = z * size + x;
+            if (!contains(chunkX, chunkZ)) return false;
+            int i = (chunkZ - originZ) * size + chunkX - originX;
             return (bits[i >> 6] & 1L << i) != 0;
         }
 
@@ -163,25 +189,49 @@ final class LodMeshBuilder {
         boolean test(int chunkX, int chunkZ);
     }
 
+    /** A section's ground and its water, either null when the clip leaves it no quad. */
+    record Meshes(RemixMesh ground, RemixMesh water) {
+        static final Meshes NONE = new Meshes(null, null);
+
+        void disposeData() {
+            if (ground != null) ground.disposeData();
+            if (water != null) water.disposeData();
+        }
+    }
+
     private LodMeshBuilder() {}
 
-    /**
-     * Builds the mesh, or returns null when the clip removes every quad.
-     * {@code water} may be null, which draws water as plain ground.
-     */
-    static RemixMesh build(LodGeometry geometry, Clip clip, int originX, int originZ,
-                           RemixMaterial solid, RemixMaterial water) {
+    /** Builds both meshes. {@code water} may be null, which draws water as plain ground. */
+    static Meshes build(LodGeometry geometry, Clip clip, int originX, int originZ,
+                        RemixMaterial solid, RemixMaterial water) {
         Bucket ground = new Bucket(false);
         Bucket waterBucket = water != null ? new Bucket(true) : ground;
+        RemixMesh groundMesh = null;
         try {
             convert(geometry, clip, originX, originZ, ground, waterBucket);
-            List<RemixMeshSurface> surfaces = new ArrayList<>(2);
-            ground.addSurface(surfaces, solid);
-            if (waterBucket != ground) waterBucket.addSurface(surfaces, water);
-            return surfaces.isEmpty() ? null : new RemixMesh(surfaces.toArray(new RemixMeshSurface[0]));
+            groundMesh = ground.toMesh(solid);
+            return new Meshes(groundMesh, waterBucket != ground ? waterBucket.toMesh(water) : null);
+        } catch (RuntimeException | Error failure) {
+            if (groundMesh != null) groundMesh.disposeData();
+            throw failure;
         } finally {
             ground.release();
             if (waterBucket != ground) waterBucket.release();
+        }
+    }
+
+    /**
+     * Builds the water alone, or returns null when the clip leaves none. Cheap enough for the
+     * render thread: it reads the water's quads and no others.
+     */
+    static RemixMesh buildWater(LodGeometry geometry, Clip clip, int originX, int originZ,
+                                RemixMaterial water) {
+        Bucket bucket = new Bucket(true);
+        try {
+            convertWater(geometry, clip, originX, originZ, bucket);
+            return bucket.toMesh(water);
+        } finally {
+            bucket.release();
         }
     }
 
@@ -189,30 +239,42 @@ final class LodMeshBuilder {
                         Bucket ground, Bucket water) {
         ByteBuffer data = geometry.data.duplicate().order(ByteOrder.LITTLE_ENDIAN);
         for (int quad = 0; quad < geometry.quadCount; quad++) {
-            int base = quad * DH_QUAD_BYTES;
-            int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE;
-            int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
-            for (int v = 0; v < 4; v++) {
-                int at = base + v * DH_VERTEX_BYTES;
-                int x = data.getShort(at) & 0xFFFF;
-                int y = data.getShort(at + 2) & 0xFFFF;
-                int z = data.getShort(at + 4) & 0xFFFF;
-                x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-                y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-                z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-            }
-            int color = OPAQUE
-                    | (data.get(base + 8) & 0xFF) << 16
-                    | (data.get(base + 9) & 0xFF) << 8
-                    | (data.get(base + 10) & 0xFF);
-            int material = data.get(base + 12);
-            int face = data.get(base + 13);
-            if (face < DOWN || face > EAST) continue;
-
-            Bucket bucket = material == WATER_MATERIAL ? water : ground;
-            emitClipped(face, originX + x0, originX + x1, y0, y1, originZ + z0, originZ + z1,
-                    clip, originX, originZ, color, bucket);
+            convertQuad(data, quad, clip, originX, originZ, ground, water);
         }
+    }
+
+    static void convertWater(LodGeometry geometry, Clip clip, int originX, int originZ, Bucket water) {
+        ByteBuffer data = geometry.data.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        for (int quad : geometry.waterQuads()) {
+            convertQuad(data, quad, clip, originX, originZ, water, water);
+        }
+    }
+
+    private static void convertQuad(ByteBuffer data, int quad, Clip clip, int originX, int originZ,
+                                    Bucket ground, Bucket water) {
+        int base = quad * DH_QUAD_BYTES;
+        int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE;
+        int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        for (int v = 0; v < 4; v++) {
+            int at = base + v * DH_VERTEX_BYTES;
+            int x = data.getShort(at) & 0xFFFF;
+            int y = data.getShort(at + 2) & 0xFFFF;
+            int z = data.getShort(at + 4) & 0xFFFF;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+            y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+            z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+        }
+        int color = OPAQUE
+                | (data.get(base + 8) & 0xFF) << 16
+                | (data.get(base + 9) & 0xFF) << 8
+                | (data.get(base + 10) & 0xFF);
+        int material = data.get(base + MATERIAL_OFFSET);
+        int face = data.get(base + 13);
+        if (face < DOWN || face > EAST) return;
+
+        Bucket bucket = material == WATER_MATERIAL ? water : ground;
+        emitClipped(face, originX + x0, originX + x1, y0, y1, originZ + z0, originZ + z1,
+                clip, originX, originZ, color, bucket);
     }
 
     /**
@@ -370,16 +432,16 @@ final class LodMeshBuilder {
             return grown;
         }
 
-        /** Hands the data to a new surface, which then owns it. */
-        void addSurface(List<RemixMeshSurface> surfaces, RemixMaterial material) {
-            if (quads == 0) return;
+        /** Hands the data to a new mesh of one surface, which then owns it; null when there is none. */
+        RemixMesh toMesh(RemixMaterial material) {
+            if (quads == 0) return null;
             RemixMeshSurface surface = new RemixMeshSurface(material)
                     .setVertexData(vertices, quads * 4)
                     .setIndexData(indices, quads * 6);
             if (water) surface.setFlags(MeshInfoSurfaceTriangles.TEXCOORD_BOUNDS);
-            surfaces.add(surface);
             vertices = null;
             indices = null;
+            return new RemixMesh(new RemixMeshSurface[] {surface});
         }
 
         void release() {

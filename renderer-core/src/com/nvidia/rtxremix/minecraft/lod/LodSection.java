@@ -40,11 +40,20 @@ public final class LodSection {
     // Render thread only.
     LodGeometry geometry;
     RemixInstance instance;
+    /**
+     * The section's water, apart from its ground so it can be cut again in the frame Minecraft's
+     * terrain takes a chunk ({@link LodTerrain}).
+     */
+    RemixInstance waterInstance;
     boolean shown;
+    /** The mesh data of both instances. */
     long installedBytes;
+    long waterBytes;
     /** The size of the last mesh built for the section, or 0 before one has been. */
     long meshBytes;
     long clipSignature;
+    /** The clip the water is cut to, which runs ahead of the ground's while a build is in flight. */
+    long waterSignature;
     int serial;
     int liveIndex = -1;
     boolean inBuildQueue;
@@ -70,6 +79,11 @@ public final class LodSection {
         this.minY = minY;
         this.minZ = minZ;
         this.width = width;
+    }
+
+    /** Whether a mesh of the section is in the scene, ground or water. */
+    boolean hasMesh() {
+        return instance != null || waterInstance != null;
     }
 
     /** Copies the mod's freshly built vertex buffers; any thread. */

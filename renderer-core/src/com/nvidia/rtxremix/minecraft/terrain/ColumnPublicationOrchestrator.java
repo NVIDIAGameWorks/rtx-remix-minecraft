@@ -57,12 +57,17 @@ public final class ColumnPublicationOrchestrator {
             COLUMN_STREAM_SETTLE_FRAMES,
             Integer.getInteger("rtxremix.chunk.columnStreamMaxWaitFrames", 30));
     private static final int DIAGNOSTICS_REFRESH_FRAMES = 8;
+    /** A power of two. More columns than a frame publishes; a reader further behind starts over. */
+    public static final int RECENT_PUBLISHED = 256;
 
     private final TerrainState terrain;
     private final BlockMeshBuilder meshBuilder;
     private final Reporter reporter;
     /** Bumped whenever a column may start or stop being drawn, for LOD terrain to follow. */
     private long drawnGeneration;
+    /** The columns published last, for LOD terrain to follow each in the frame it is drawn. */
+    private final long[] recentPublished = new long[RECENT_PUBLISHED];
+    private long publishedCount;
     private final LongObjectMap<ColumnRenderState> renderColumns =
             new LongObjectMap<ColumnRenderState>();
     private final TerrainNativeCallStats nativeCallStats = new TerrainNativeCallStats();
@@ -522,6 +527,20 @@ public final class ColumnPublicationOrchestrator {
     private void publish(ColumnRenderState state) {
         drawnGeneration++;
         state.hasPublishedState = true;
+        recentPublished[(int) (publishedCount++ & (RECENT_PUBLISHED - 1))] = state.key;
+    }
+
+    /** How many columns have been published, a column counted each time. Render thread. */
+    public long publishedCount() {
+        return publishedCount;
+    }
+
+    /**
+     * The column of one publication, chunk x in the high half and chunk z in the low, for the
+     * last {@link #RECENT_PUBLISHED} of {@link #publishedCount}. Render thread.
+     */
+    public long publishedColumn(long index) {
+        return recentPublished[(int) (index & (RECENT_PUBLISHED - 1))];
     }
 
     /** Changes whenever a column may have started or stopped being drawn. */

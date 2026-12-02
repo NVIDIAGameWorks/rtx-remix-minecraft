@@ -757,6 +757,20 @@ public class ChunkManager {
         return columnPublication.drawnGeneration();
     }
 
+    /** How many columns have been published, a column counted each time. Render thread. */
+    public long publishedCount() {
+        return columnPublication.publishedCount();
+    }
+
+    /**
+     * The column of one publication, chunk x in the high half and chunk z in the low, for the
+     * last {@link ColumnPublicationOrchestrator#RECENT_PUBLISHED} of {@link #publishedCount}.
+     * Render thread.
+     */
+    public long publishedColumn(long index) {
+        return columnPublication.publishedColumn(index);
+    }
+
     /** Whether a captured column's meshes are drawn. Render thread. */
     public boolean isColumnPublished(int cx, int cz) {
         return columnPublication.isColumnPublished(cx, cz);
