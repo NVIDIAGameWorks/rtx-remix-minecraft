@@ -7,6 +7,8 @@ package com.nvidia.rtxremix.minecraft.settings;
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.RemixException;
 import com.nvidia.rtxremix.minecraft.light.BlockLightIntensityControls;
+import com.nvidia.rtxremix.minecraft.lod.LodTerrain;
+import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsMixinPlugin;
 import com.nvidia.rtxremix.minecraft.texture.BlockTextureManager;
 import com.nvidia.rtxremix.minecraft.terrain.ChunkManager;
 import com.nvidia.rtxremix.minecraft.RemixRenderer;
@@ -75,6 +77,14 @@ public final class RtxSettingsFactory {
                 "rtxremix.setting.dist.autoFade", "rtxremix.setting.dist.autoFade.tip",
                 renderer.isViewDistanceFadeAuto(), renderer::isViewDistanceFadeAuto,
                 renderer::setViewDistanceFadeAuto));
+
+        // Shown only when Distant Horizons is installed and its LODs can be captured.
+        LodTerrain lod = renderer.getLodTerrain();
+        if (lod != null && DistantHorizonsMixinPlugin.active()) {
+            list.add(RtxSetting.ofBool("dist.lod", SettingGroup.RENDER_DISTANCE,
+                    "rtxremix.setting.dist.lod", "rtxremix.setting.dist.lod.tip",
+                    lod.isEnabled(), lod::isEnabled, lod::setEnabled));
+        }
 
         // Both ranges are 0 to 32 chunks and both zeros mean Auto, Minecraft's
         // render distance. 32 is Minecraft's maximum render distance and

@@ -49,7 +49,8 @@ jar {
         attributes(
             'Implementation-Title': 'RTX Remix for Minecraft (NeoForge)',
             'Implementation-Version': resolvedBuildVersion,
-            'MixinConfigs': 'rtx-remix-renderer.mixins.json,rtx-remix-renderer.neoforge.mixins.json'
+            'MixinConfigs': 'rtx-remix-renderer.mixins.json,rtx-remix-renderer.neoforge.mixins.json,' +
+                    'rtx-remix-renderer.distanthorizons.mixins.json'
         )
     }
 }
@@ -71,7 +72,8 @@ verifyPackageJarTask.configure {
         try {
             [
                 'rtx-remix-renderer.mixins.json',
-                'rtx-remix-renderer.neoforge.mixins.json'
+                'rtx-remix-renderer.neoforge.mixins.json',
+                'rtx-remix-renderer.distanthorizons.mixins.json'
             ].each { name ->
                 def entry = zip.getEntry(name)
                 if (entry == null) {

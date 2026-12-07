@@ -23,6 +23,7 @@ import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
 import com.nvidia.rtxremix.minecraft.asset.RemixTexture;
 import com.nvidia.rtxremix.minecraft.benchmark.BenchmarkController;
 import com.nvidia.rtxremix.minecraft.light.LightManager;
+import com.nvidia.rtxremix.minecraft.lod.LodTerrain;
 import com.nvidia.rtxremix.minecraft.logic.ViewDistanceFade;
 import com.nvidia.rtxremix.minecraft.profiling.PerformanceTimer;
 import com.nvidia.rtxremix.minecraft.profiling.ProfileScope;
@@ -133,6 +134,7 @@ public class RemixRenderer {
     // sole lifecycle owner after initialization; direct references here keep
     // Minecraft capture allocation- and accessor-free.
     private ChunkManager chunkManager;
+    private LodTerrain lodTerrain;
     // Zones authored via command blocks / commands; written on the server and
     // client threads, read per-frame on the render thread.
     private final ZoneRegistry zoneRegistry = new ZoneRegistry();
@@ -211,6 +213,11 @@ public class RemixRenderer {
                 public void cleanupHostRenderResources() {
                     if (weatherRenderer != null) {
                         weatherRenderer.cleanup();
+                    }
+                    // LOD meshes hold the ground material and the water material; the
+                    // copied geometry stays and is rebuilt against the new materials.
+                    if (lodTerrain != null) {
+                        lodTerrain.clear();
                     }
                 }
             };
@@ -392,6 +399,7 @@ public class RemixRenderer {
             
             textureManager = new BlockTextureManager(remixApi, new MinecraftBlockAtlasSource());
             chunkManager = new ChunkManager(new MinecraftTerrainHost(remixApi, textureManager));
+            lodTerrain = new LodTerrain(perfTimer);
             firstPersonPass = new RemixFirstPersonPass();
             skyLightRenderer = new SkyLightRenderer(remixApi);
             lightManager = new LightManager(
@@ -817,6 +825,10 @@ public class RemixRenderer {
             if (chunkManager != null) {
                 chunkManager.hideRetainedInstances();
             }
+            // Hands drawing back to Distant Horizons along with vanilla's terrain.
+            if (lodTerrain != null) {
+                lodTerrain.update(remixApi, 0, 0, null, false, null);
+            }
             // A prepared payload contains world-space vertices and must never
             // cross a no-world, world-swap, or capture-disabled frame.
             discardPendingParticleFrame();
@@ -866,6 +878,8 @@ public class RemixRenderer {
         public void updateTerrain() {
             if (!MinecraftRuntime.isWorldEnabled()) {
                 chunkManager.hideRetainedInstances();
+                lodTerrain.update(
+                        remixApi, frameCameraPos.x, frameCameraPos.z, textureManager, false, chunkManager);
                 return;
             }
             try {
@@ -878,6 +892,13 @@ public class RemixRenderer {
                         perfChunkDraw);
             } catch (Exception exception) {
                 LOGGER.error("Error updating chunks", exception);
+            }
+            // After the chunks, so the clip follows the columns this frame published.
+            try (ProfileScope ignored = ProfileScope.begin("LOD terrain")) {
+                lodTerrain.update(
+                        remixApi, frameCameraPos.x, frameCameraPos.z, textureManager, true, chunkManager);
+            } catch (Exception exception) {
+                LOGGER.error("Error updating LOD terrain", exception);
             }
         }
 
@@ -1352,6 +1373,9 @@ public class RemixRenderer {
                         aspect);
             }
     
+            // LOD terrain reaches far past the default far plane.
+            float lodRadius = lodTerrain != null ? lodTerrain.radiusBlocks() : 0f;
+            float farPlane = Math.max(1000.0f, lodRadius * 1.25f);
             CameraInfoParameterizedEXT worldCameraParams = CameraInfoParameterizedEXT.builder()
                 .position((float) pos.x, (float) pos.y, (float) pos.z)
                 .forward(forwardX, forwardY, forwardZ)
@@ -1360,7 +1384,7 @@ public class RemixRenderer {
                 .fovYInDegrees(worldFov)
                 .aspect(aspect)
                 .nearPlane(0.05f)
-                .farPlane(1000.0f)
+                .farPlane(farPlane)
                 .build();
     
             CameraInfo worldCameraInfo = CameraInfo.builder()
@@ -1379,8 +1403,10 @@ public class RemixRenderer {
     
             remixApi.setupCamera(worldCameraInfo);
             remixApi.setupCamera(viewModelCameraInfo);
-            float viewDistanceStrength = viewDistanceFade.layerStrength(ClientViewDistance.chunks());
-            updateCameraMedium(camera, pos, viewDistanceStrength, tickDelta);
+            int renderDistance = ClientViewDistance.chunks();
+            float viewDistanceStrength = viewDistanceFade.layerStrength(renderDistance);
+            float lodFadeStrength = viewDistanceFade.lodLayerStrength(renderDistance, lodRadius);
+            updateCameraMedium(camera, pos, viewDistanceStrength, lodFadeStrength, tickDelta);
         } catch (RemixException e) {
             LOGGER.error("Error updating camera: {} (code: {})", e.getMessage(), e.getErrorCode());
         } catch (Exception e) {
@@ -1411,10 +1437,13 @@ public class RemixRenderer {
         if (!initialized) {
             return;
         }
-        viewDistanceFade.layerStrength(ClientViewDistance.chunks());
+        int renderDistance = ClientViewDistance.chunks();
+        viewDistanceFade.layerStrength(renderDistance);
+        viewDistanceFade.lodLayerStrength(renderDistance, lodTerrain != null ? lodTerrain.radiusBlocks() : 0f);
     }
 
-    private void updateCameraMedium(Camera camera, Vec3 cameraPos, float viewDistanceStrength, float tickDelta) {
+    private void updateCameraMedium(Camera camera, Vec3 cameraPos, float viewDistanceStrength,
+                                    float lodFadeStrength, float tickDelta) {
         try {
             Minecraft client = Minecraft.getInstance();
             ClientLevel world = client != null ? client.level : null;
@@ -1441,6 +1470,7 @@ public class RemixRenderer {
                                 cameraPos,
                                 underwater,
                                 viewDistanceStrength,
+                                lodFadeStrength,
                                 tickDelta),
                         zoneRegistry);
             }
@@ -1578,6 +1608,9 @@ public class RemixRenderer {
         if (weatherRenderer != null) {
             weatherRenderer.cleanup();
         }
+        if (lodTerrain != null) {
+            lodTerrain.reset();
+        }
         sceneForTeardown().clearWorld();
         LOGGER.info("World resources cleared");
     }
@@ -1616,6 +1649,11 @@ public class RemixRenderer {
         if (weatherRenderer != null) {
             weatherRenderer.cleanup();
             weatherRenderer = null;
+        }
+        // Before the scene closes the asset stores that own the LOD ground material.
+        if (lodTerrain != null) {
+            lodTerrain.destroy();
+            lodTerrain = null;
         }
         if (firstPersonPass != null) {
             firstPersonPass.close();
@@ -1699,6 +1737,10 @@ public class RemixRenderer {
         return remixApi;
     }
     
+    public LodTerrain getLodTerrain() {
+        return lodTerrain;
+    }
+
     public ChunkManager getChunkManager() {
         return rendererScene != null ? rendererScene.terrain() : chunkManager;
     }

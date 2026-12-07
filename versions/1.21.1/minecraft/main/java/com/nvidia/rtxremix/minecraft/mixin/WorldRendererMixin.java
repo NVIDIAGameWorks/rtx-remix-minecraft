@@ -495,7 +495,20 @@ public abstract class WorldRendererMixin
         rtxremix$transitionProfilerPhase(name);
     }
 
-    @Inject(method = "renderSectionLayer", at = @At("HEAD"), cancellable = true)
+    /**
+     * At the method's first call rather than its head, so that other mods' hooks at the head
+     * run whatever order the mixins applied in. Distant Horizons updates and uploads its LOD
+     * sections from one, and a cancel ahead of it left nothing to capture; which of two head
+     * hooks runs first differs between loaders. Nothing precedes that call, so no state the
+     * layer would have set is skipped that the cancel did not skip before.
+     */
+    @Inject(
+            method = "renderSectionLayer",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/systems/RenderSystem;assertOnRenderThread()V",
+                    ordinal = 0),
+            cancellable = true)
     private void rtxremix$skipVanillaTerrainLayer(
             RenderType renderLayer,
             double x,

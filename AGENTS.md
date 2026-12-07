@@ -251,6 +251,43 @@ height (`SeededSurfaceScan`, `SkyLightSurfaceScanPolicy`). `VanillaSectionBuilds
 keeps real copies until every build that latched capture off has finished.
 Each policy has a `rtxremix.*` kill switch listed in `docs/TUNING.md`.
 
+**LOD terrain.** Distant Horizons is optional and compile-only, never shipped.
+Its public API has no access to LOD geometry, so `lod/dh/` mixes into its
+internals through a separate mixin config whose plugin,
+`DistantHorizonsMixinPlugin`, applies them only when Distant Horizons is loaded
+and every internal member they touch is present; otherwise Distant Horizons
+draws its own LODs. The API cancels its draws while Remix draws the world,
+captured or not, since they would land over the path traced frame, and its
+baked face shading while Remix draws them (`DistantHorizonsCompat`).
+`LodSection` copies each section's vertex buffers as Distant Horizons uploads
+them, and `LodTerrain` builds each section Distant Horizons draws
+on low-priority threads as one retained instance, clipped to the chunk
+columns Minecraft's terrain draws up to its top non-empty section
+(`ChunkManager.publishedTopSectionY`), and installs it on the render thread
+under a frame budget and a mesh budget from video memory. When Distant
+Horizons' range outruns that budget, `LodBudget` holds the radius the terrain
+is drawn to: an eviction pulls it in to the nearest section given up, and once
+builds are idle the sections that fit are drawn, nearest first, and those past
+them given up, so the radius settles at what the budget holds whatever order
+the sections arrived in. A section Distant Horizons hides gives up its mesh,
+keeps its copied geometry, and is built again when shown (`LodSwap`). It keeps
+drawing while one shown over the same ground awaits its mesh, so a detail swap
+never opens a hole. A section's water is an instance apart from its ground:
+the ground waits for a builder thread when Minecraft's terrain draws one of its
+columns, and the water is cut to the clip on the render thread in that frame,
+from the columns `ChunkManager.publishedColumn` lists.
+While Remix draws the world, Distant Horizons' uploads complete without GPU
+buffers (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the
+fade band out to the LOD radius, and the camera's far plane follows it. The mixin
+config is registered for Fabric and NeoForge, the loaders Distant Horizons has
+a 1.21.1 build for. Its one JAR for both holds the classes that differ between
+them side by side, NeoForge's with a `_neoforge` suffix; of the capture's
+targets only the client wrapper is one, so `MinecraftClientWrapperMixin` names
+both. Distant Horizons updates and uploads its LOD sections from its own hook
+at the head of `LevelRenderer.renderSectionLayer`, so the capture gets nothing
+unless that hook runs: the mod's cancel of vanilla's terrain layers sits at the
+method's first call, behind every head hook (`WorldRendererMixin`).
+
 **Allocation.** The collector's concurrent work is what stretches frames at
 high render distance, so the hot vanilla paths that run per section or per
 frame are ported allocation-free and kept that way: the chunk visibility walk
@@ -327,7 +364,7 @@ diluting the sampler's candidate pool.
   workers hand over CPU data through bounded, generation-tagged queues
   (`BlockDataQueue`, `ChunkManager`).
 - A retained instance is submitted where it is created or mutated, never once
-  per frame (`ChunkManager`, `RemixEntitySubmitter`).
+  per frame (`ChunkManager`, `RemixEntitySubmitter`, `LodTerrain`).
 - A prepared particle payload holds world-space vertices and a live bucket, so
   every path that suspends or tears down rendering discards it rather than
   publishing it, including a world swap that keeps the connection alive
@@ -366,7 +403,35 @@ diluting the sampler's candidate pool.
   loop's deadline read, and clock-free `TerrainNativeCallStats` tallies.
   Avoid per-block/per-quad capture allocation and per-frame render allocation.
 - Terrain capture has one path; the pre-`SectionMeshData` paths are gone
-  (`SectionBuilderMixin`).
+  (`SectionBuilderMixin`). LOD-mod terrain is a separate source (`LodTerrain`).
+- Nothing outside `lod/dh/` names a Distant Horizons type, and no mixin into it
+  applies unless `DistantHorizonsMixinPlugin` found every internal it relies
+  on, so the mod loads, and Distant Horizons draws for itself, whatever its
+  version (`DistantHorizonsMixinPlugin`).
+- Distant Horizons draws nothing while Remix draws the world, whether or not
+  its terrain is captured. With LOD Terrain off it rasterized its LODs and
+  clouds over the path traced frame (`LodTerrain.update`,
+  `DistantHorizonsCompat`).
+- The cancel of vanilla's terrain layers stays behind other mods' hooks at the
+  head of `LevelRenderer.renderSectionLayer`. Which of two head hooks runs
+  first differs between loaders, and ahead of Distant Horizons' it left no LOD
+  terrain on NeoForge (`WorldRendererMixin`).
+- The LOD budget's radius comes back out after an eviction pulls it in. The
+  view fade and the far plane follow it, and a resource reload or a change of
+  Distant Horizons' settings sends every section again in its own order, so a
+  radius that only shrank crept toward the camera until a relaunch. It settles
+  from the sections alone, not from which of them are drawn: ground left drawn
+  past what fits held it farther out after a toggle than after a launch
+  (`LodBudget`, `LodTerrain.settleBudget`).
+- LOD water never lies under a column Minecraft's terrain draws, not for a
+  frame. Remix takes each water surface a ray crosses as the other side of the
+  water, so the two cancel and the column shows its bed through clear water;
+  when the water waited for a builder thread with the ground, columns over
+  water flashed as they were drawn (`LodTerrain.recutWater`, `LodMeshBuilder`).
+- Only a section Distant Horizons draws, or one still drawn in its place,
+  holds an LOD mesh. Distant Horizons keeps the coarser parents of every
+  section it draws loaded and hidden, and a mesh for each took over a third of
+  the mesh budget from the ground in view (`LodSwap`, `LodTerrain.sleep`).
 - Every retained `SectionMeshData` or render-region reference is released
   exactly once: `SectionMeshData` rejects an over-release, `DirectBufferPool`
   ignores a buffer that is already idle, and `RenderRegionStoragePool` relies

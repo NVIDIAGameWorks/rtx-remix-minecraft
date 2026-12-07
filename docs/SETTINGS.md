@@ -27,6 +27,12 @@ matter where you stand. Brighter lights reach further. Auto view fade never
 overrides a stronger situational profile, so a map that authors its own fade
 keeps it.
 
+With Distant Horizons installed, **LOD Terrain** path traces its distant
+terrain beyond Minecraft's render distance, and Auto view fade pushes the fade
+band out to Distant Horizons' LOD radius. Turned off, Distant Horizons' terrain
+is not drawn while RTX is on. The control appears only when a compatible
+Distant Horizons is installed.
+
 The background frame cap only lowers Minecraft's own Max Framerate;
 Unlimited leaves that setting in charge. A running benchmark is never capped,
 since it measures the renderer.

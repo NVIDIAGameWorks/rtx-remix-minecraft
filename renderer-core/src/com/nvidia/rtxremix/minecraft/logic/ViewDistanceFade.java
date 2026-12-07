@@ -8,7 +8,9 @@ package com.nvidia.rtxremix.minecraft.logic;
  * Maps Minecraft's render distance onto a conf-layer strength: the shipped
  * 2-chunk endpoint profile blends over the 32-chunk endpoints in
  * {@code rtx.conf}. Manual mode ({@code /rtx viewdistance auto off}) holds the
- * strength at zero, which leaves the 32-chunk baseline showing.
+ * strength at zero, which leaves the 32-chunk baseline showing. LOD terrain
+ * past Minecraft's own pushes the band out to its radius through a second
+ * layer whose endpoint is the farthest LOD radius.
  */
 public final class ViewDistanceFade {
 
@@ -26,6 +28,11 @@ public final class ViewDistanceFade {
     static final float RESTORE_FADE_MAX = computeFadeMax(MAX_RENDER_DISTANCE_CHUNKS);
     static final float LAYER_FADE_MIN = computeFadeMin(MIN_RENDER_DISTANCE_CHUNKS);
     static final float LAYER_FADE_MAX = computeFadeMax(MIN_RENDER_DISTANCE_CHUNKS);
+    // Distant Horizons' largest LOD radius; keep the endpoint in
+    // confs/view_distance_lod.conf at the same ratios of it.
+    static final int MAX_LOD_DISTANCE_CHUNKS = 4096;
+    static final float LOD_LAYER_FADE_MIN = computeFadeMin(MAX_LOD_DISTANCE_CHUNKS);
+    static final float LOD_LAYER_FADE_MAX = computeFadeMax(MAX_LOD_DISTANCE_CHUNKS);
 
     private boolean auto = true;
     private float displayedFadeMin = RESTORE_FADE_MIN;
@@ -57,6 +64,29 @@ public final class ViewDistanceFade {
         displayedFadeMax = computeFadeMax(clamped);
         return (float) (MAX_RENDER_DISTANCE_CHUNKS - clamped)
                 / (MAX_RENDER_DISTANCE_CHUNKS - MIN_RENDER_DISTANCE_CHUNKS);
+    }
+
+    /**
+     * Strength of the far LOD endpoint over the band {@link #layerStrength}
+     * left. The runtime blends the two layers in turn, so the strength is the
+     * fraction of the way from that band to the endpoint; both endpoints keep
+     * the 70%-to-80% ratios, so one strength places both fade keys. Call after
+     * {@link #layerStrength} for the same frame.
+     */
+    public float lodLayerStrength(int renderDistanceChunks, float lodRadiusBlocks) {
+        if (!auto) {
+            return 0.0f;
+        }
+        float near = Math.clamp(renderDistanceChunks,
+                MIN_RENDER_DISTANCE_CHUNKS, MAX_RENDER_DISTANCE_CHUNKS) * 16f;
+        float far = MAX_LOD_DISTANCE_CHUNKS * 16f;
+        if (lodRadiusBlocks <= near) {
+            return 0.0f;
+        }
+        float radius = Math.min(lodRadiusBlocks, far);
+        displayedFadeMin = radius * FADE_MIN_RATIO;
+        displayedFadeMax = radius * FADE_MAX_RATIO;
+        return (radius - near) / (far - near);
     }
 
     public boolean isAuto() {

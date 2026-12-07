@@ -35,7 +35,8 @@ class FabricLoaderResourcesTest {
                 Set.of(
                         "rtx-remix-renderer.mixins.json",
                         "rtx-remix-renderer.vanilla-section.mixins.json",
-                        "rtx-remix-renderer.fabric.mixins.json"),
+                        "rtx-remix-renderer.fabric.mixins.json",
+                        "rtx-remix-renderer.distanthorizons.mixins.json"),
                 strings(metadata.getAsJsonArray("mixins")));
         assertTrue(Files.isRegularFile(RESOURCES.resolve(
                         metadata.get("accessWidener").getAsString())),

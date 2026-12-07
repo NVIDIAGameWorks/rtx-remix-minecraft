@@ -55,6 +55,27 @@ class ColumnPublicationOrchestratorTest {
     }
 
     @Test
+    void publishedColumnsAreListedInOrderForLodTerrainToFollow() throws Exception {
+        ColumnPublicationOrchestrator manager = manager();
+        try {
+            assertEquals(0, manager.publishedCount());
+            readyEmptyColumn(manager, 1, 2);
+            readyEmptyColumn(manager, -3, -2);
+
+            invoke(manager, "installReadyMeshes",
+                    new Class<?>[]{RemixAPI.class}, new Object[]{null});
+
+            assertEquals(2, manager.publishedCount());
+            assertEquals(1, (int) (manager.publishedColumn(0) >> 32));
+            assertEquals(2, (int) manager.publishedColumn(0));
+            assertEquals(-3, (int) (manager.publishedColumn(1) >> 32));
+            assertEquals(-2, (int) manager.publishedColumn(1));
+        } finally {
+            manager.destroy();
+        }
+    }
+
+    @Test
     void rollbackHidesActivatedPrefixInReverseAndPreservesProgress() throws Exception {
         ColumnPublicationOrchestrator manager = manager();
         TrackingInstance first = new TrackingInstance(false);
@@ -304,10 +325,10 @@ class ColumnPublicationOrchestratorTest {
         Class<?> resultType = nested("MeshBuildResult");
         Constructor<?> constructor = resultType.getDeclaredConstructor(
                 nested("ColumnRenderState"), int.class, int.class,
-                int[].class, int.class, long.class);
+                int[].class, int.class, long.class, int.class);
         constructor.setAccessible(true);
         return constructor.newInstance(owner, generation, categoryMask,
-                fingerprints, epoch, accountedBytes);
+                fingerprints, epoch, accountedBytes, Integer.MIN_VALUE);
     }
 
     private static Object newCursor(Object result) throws Exception {

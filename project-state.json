@@ -17,7 +17,10 @@
         "versionRange": "[1.21.1,1.21.2)",
         "javaTarget": 21,
         "dataVersion": 3955,
-        "hostGraphicsBackend": "opengl"
+        "hostGraphicsBackend": "opengl",
+        "compileOnlyMods": [
+          "maven.modrinth:distanthorizons:3.3.3-1.21.1"
+        ]
       },
       "loaders": {
         "fabric": {

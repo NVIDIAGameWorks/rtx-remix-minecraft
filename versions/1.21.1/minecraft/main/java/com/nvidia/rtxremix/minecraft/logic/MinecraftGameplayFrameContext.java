@@ -20,6 +20,7 @@ public final class MinecraftGameplayFrameContext
         implements ConfLayerDriver.FrameContext {
     private boolean underwater;
     private float viewDistanceStrength;
+    private float lodViewDistanceStrength;
     private boolean overworld;
     private long timeOfDay;
     private String biomePath;
@@ -34,9 +35,11 @@ public final class MinecraftGameplayFrameContext
             Vec3 cameraPosition,
             boolean underwater,
             float viewDistanceStrength,
+            float lodViewDistanceStrength,
             float tickDelta) {
         this.underwater = underwater;
         this.viewDistanceStrength = viewDistanceStrength;
+        this.lodViewDistanceStrength = lodViewDistanceStrength;
         overworld = Level.OVERWORLD.equals(world.dimension());
         timeOfDay = world.getDayTime();
         biomePath = world.getBiome(BlockPos.containing(cameraPosition)).unwrapKey()
@@ -74,6 +77,7 @@ public final class MinecraftGameplayFrameContext
 
     @Override public boolean underwater() { return underwater; }
     @Override public float viewDistanceStrength() { return viewDistanceStrength; }
+    @Override public float lodViewDistanceStrength() { return lodViewDistanceStrength; }
     @Override public boolean overworld() { return overworld; }
     @Override public long timeOfDay() { return timeOfDay; }
     @Override public String biomePath() { return biomePath; }

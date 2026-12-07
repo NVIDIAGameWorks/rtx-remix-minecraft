@@ -72,6 +72,8 @@
 
   "rtxremix.setting.dist.autoFade": "Auto View Fade",
   "rtxremix.setting.dist.autoFade.tip": "Match the Remix terrain fade band to Minecraft's render distance without overriding stronger situational profiles.",
+  "rtxremix.setting.dist.lod": "LOD Terrain",
+  "rtxremix.setting.dist.lod.tip": "Path trace Distant Horizons' distant terrain beyond Minecraft's render distance. Needs Distant Horizons and Auto View Fade.",
   "rtxremix.setting.dist.light": "Light Cull Distance",
   "rtxremix.setting.dist.light.tip": "Chunks beyond which block lights are culled. Auto follows Minecraft's render distance.",
   "rtxremix.setting.dist.entity": "Entity Cull Distance",

@@ -103,6 +103,17 @@ reduce publication throughput without showing up as a sampling hotspot.
 `ProfileScope` is the per-call timing instrument; `TerrainNativeCallStats`
 keeps the frame tallies clock-free.
 
+## LOD Terrain
+
+With Distant Horizons installed, its LOD sections are copied as they are built,
+meshed on low-priority threads against the chunks Minecraft draws, and installed
+by the render thread under a frame budget and a budget of mesh data.
+
+| Key | Effect | Owner |
+|---|---|---|
+| `rtxremix.lod.distantHorizons` | Set to false to leave Distant Horizons drawing its own LODs: no capture mixin applies. Without it the capture still turns itself off when Distant Horizons lacks an internal it relies on | `DistantHorizonsMixinPlugin` |
+| `rtxremix.lod.buildThreads` | Low-priority threads building LOD terrain meshes against the current clip, 3 by default | `LodTerrain` |
+
 ## Block Lights
 
 Light creation and destruction are native calls like any other, so they run on

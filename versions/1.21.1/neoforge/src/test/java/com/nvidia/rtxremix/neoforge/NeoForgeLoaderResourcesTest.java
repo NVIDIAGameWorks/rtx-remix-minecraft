@@ -29,6 +29,8 @@ class NeoForgeLoaderResourcesTest {
     private static final String SHARED_MIXINS = "rtx-remix-renderer.mixins.json";
     private static final String NEOFORGE_MIXINS =
             "rtx-remix-renderer.neoforge.mixins.json";
+    private static final String DISTANT_HORIZONS_MIXINS =
+            "rtx-remix-renderer.distanthorizons.mixins.json";
 
     @Test
     void metadataRegistersSharedAndNeoForgeMixinConfigs() throws Exception {
@@ -39,6 +41,8 @@ class NeoForgeLoaderResourcesTest {
                 "NeoForge metadata must register the shared mixins");
         assertTrue(metadata.contains("config=\"" + NEOFORGE_MIXINS + "\""),
                 "NeoForge metadata must register the NeoForge mixins");
+        assertTrue(metadata.contains("config=\"" + DISTANT_HORIZONS_MIXINS + "\""),
+                "NeoForge metadata must register the Distant Horizons capture mixins");
         assertTrue(metadata.contains("modLoader=\"javafml\""));
         assertTrue(metadata.contains("modId=\"rtx_remix_renderer\""));
         Path accessTransformer =
