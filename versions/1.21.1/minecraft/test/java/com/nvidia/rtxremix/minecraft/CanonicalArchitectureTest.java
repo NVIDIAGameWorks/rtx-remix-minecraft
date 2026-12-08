@@ -174,7 +174,8 @@ class CanonicalArchitectureTest {
                 "dependsOn declaredLoaders.collect { \"${it.projectPath}:verifyInstallerThinJar\" }"));
         assertTrue(rootBuild.contains("into \"components/${loader.id}\""));
         assertTrue(rootBuild.contains("from(installerThinArchives[loader.id])"));
-        assertTrue(rootBuild.contains("from(loaderArchives[loader.id][arch])"));
+        assertTrue(rootBuild.contains("packageVariants.each { variant ->"));
+        assertTrue(rootBuild.contains("from(loaderArchives[loader.id][variant])"));
         for (LoaderArchitectureContract.Loader loader : MANIFEST.loaders()) {
             assertFalse(rootBuild.contains("into 'components/" + loader.id() + "'"),
                     "release staging must enumerate the loader manifest");
