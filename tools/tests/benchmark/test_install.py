@@ -109,7 +109,7 @@ def test_development_mod_jar_never_selects_newer_thin_forge_artifact(
 
 @pytest.mark.parametrize("mod_loader", PROJECT_STATE.ids)
 @pytest.mark.parametrize("arch", PROJECT_STATE.architectures)
-def test_packaged_mod_jar_uses_the_declared_exact_artifact(
+def test_packaged_mod_jar_falls_back_to_the_declared_universal_artifact(
     tmp_path: Path,
     mod_loader: str,
     arch: str,
@@ -118,12 +118,27 @@ def test_packaged_mod_jar_uses_the_declared_exact_artifact(
     name = loader.packaged_jar_pattern.format(
         modVersion=PROJECT_STATE.mod_version,
         minecraftVersion=PROJECT_STATE.minecraft_version,
-        architecture=arch,
+        architecture="universal",
     )
     packaged = tmp_path / loader.packaged_jar_dir / name
     write_file(packaged, b"jar")
 
     assert install.packaged_mod_jar(tmp_path, mod_loader, arch) == packaged
+
+
+def test_packaged_mod_jar_uses_a_single_architecture_build_when_present(tmp_path: Path):
+    loader = PROJECT_STATE.get("fabric")
+    name = loader.packaged_jar_pattern.format(
+        modVersion=PROJECT_STATE.mod_version,
+        minecraftVersion=PROJECT_STATE.minecraft_version,
+        architecture="arm64",
+    )
+    packaged = tmp_path / loader.packaged_jar_dir / name
+    write_file(packaged, b"jar")
+    universal = packaged.with_name(packaged.name.replace("-arm64.jar", "-universal.jar"))
+    write_file(universal, b"universal")
+
+    assert install.packaged_mod_jar(tmp_path, loader.id, "arm64") == packaged
 
 
 def test_packaged_install_leaves_runtime_extraction_to_the_mod(tmp_path: Path, migration: Mock):
@@ -134,12 +149,13 @@ def test_packaged_install_leaves_runtime_extraction_to_the_mod(tmp_path: Path, m
     name = loader.packaged_jar_pattern.format(
         modVersion=PROJECT_STATE.mod_version,
         minecraftVersion=PROJECT_STATE.minecraft_version,
-        architecture=arch,
+        architecture="universal",
     )
     packaged = project / loader.packaged_jar_dir / name
     packaged.parent.mkdir(parents=True)
     with zipfile.ZipFile(packaged, "w") as archive:
-        archive.writestr(f"native/remix-sdk-{arch}/d3d9.dll", b"runtime")
+        for packaged_arch in PROJECT_STATE.architectures:
+            archive.writestr(f"native/remix-sdk-{packaged_arch}/d3d9.dll", b"runtime")
         archive.writestr("native/rtx.conf", b"config")
     game.mkdir()
     (game / ".rtx-remix-version").write_text("stale development marker", encoding="utf-8")

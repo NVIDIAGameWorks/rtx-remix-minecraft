@@ -817,6 +817,9 @@ def test_loader_switch_removes_only_other_managed_microsoft_profiles(tmp_path: P
         ("rtx-remix-renderer-0.1.1-mc1.21.1-fabric-win64.jar", "Fabric"),
         ("rtx-remix-renderer-0.1.1-mc1.21.1-forge-arm64.jar", "Forge"),
         ("rtx-remix-renderer-0.1.1-mc1.21.1-neoforge-win64.jar", "NeoForge"),
+        ("rtx-remix-renderer-0.1.1-mc1.21.1-fabric-universal.jar", "Fabric"),
+        ("rtx-remix-renderer-0.1.1-mc1.21.1-forge-universal.jar", "Forge"),
+        ("rtx-remix-renderer-0.1.1-mc1.21.1-neoforge-universal.jar", "NeoForge"),
     ],
 )
 def test_legacy_loader_artifact_inference_handles_all_loaders(tmp_path: Path, filename: str, loader: str):
@@ -830,6 +833,7 @@ def test_published_artifact_inference_comes_from_the_project_catalog():
 
     assert "$loader.PackagedArtifactPattern" in text
     assert "$script:ARCHITECTURES" in text
+    assert "@('universal')" in text
     assert "'^rtx-remix-renderer-.+-mc.+'" not in text
     assert "'-(?:win64|arm64)\\.jar$'" not in text
 

@@ -456,7 +456,8 @@ and the public-boundary gate. On a pull request it also scans the commit
 messages from the base SHA to the head SHA.
 [`build`](.github/workflows/build.yml) validates `project-state.json`, then
 builds, tests, packages, and verifies every declared
-Minecraft-version/loader/architecture target. Each compiles the shared `renderer-core/` and its version-specific
+Minecraft-version/loader target, including its universal dual-architecture
+artifact. Each compiles the shared `renderer-core/` and its version-specific
 Minecraft integration through a thin adapter.
 Both workflows use read-only repository permissions and no secrets, including
 for fork pull requests. The builds fetch the pinned runtime from public

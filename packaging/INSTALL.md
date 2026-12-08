@@ -82,11 +82,13 @@ breaks, report it (see below); that is how it gets fixed.
 | `LICENSE`, `NOTICE` | The project's Apache License 2.0 and its attribution notices |
 | `THIRD_PARTY_NOTICES.md`, `packaging\licenses\` | The third-party components the mod JAR carries, chiefly the RTX Remix runtime, and their license texts |
 
-Standalone mod files use
-`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>-<architecture>.jar`.
-The installer assembles the same single-architecture contents from the loader
-and runtime components, then puts that file in the launcher's `mods` folder
-under the stable loader-specific name declared by `project-state.json`.
+Published standalone mod files use
+`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>-universal.jar`
+and carry both native architectures. Local `package -Parch=<architecture>`
+builds use the architecture in that final name instead. The installer assembles
+only the host architecture from the loader and runtime components, then puts
+that file in the launcher's `mods` folder under the stable loader-specific name
+declared by `project-state.json`.
 `/rtx status` identifies the running build for bug reports.
 
 The installer reads `project-state.json` beside itself in a release bundle (or

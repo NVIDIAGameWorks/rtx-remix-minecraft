@@ -37,8 +37,8 @@ sourceSets.each {
 
 def forgeVersion = loaderState.loader.version
 def isNarrowedArchBuild = archProperty != null
-logger.lifecycle("Build target arches: ${buildArches.join(', ')}" +
-        (isNarrowedArchBuild ? ' (selected architecture)' : ' (artifact matrix)'))
+logger.lifecycle("Package runtime arches: ${buildArches.join(', ')}" +
+        (isNarrowedArchBuild ? ' (single-architecture artifact)' : ' (universal artifact)'))
 
 minecraft {
     mappings channel: 'official', version: minecraftVersion

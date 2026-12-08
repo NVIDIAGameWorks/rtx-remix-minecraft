@@ -11,11 +11,11 @@ plugins {
 apply from: rootProject.file('gradle/loader-module.gradle')
 
 // --- Build target architectures ------------------------------------------
-// Omit -Parch to build one self-contained JAR per declared architecture.
-// Pass -Parch=win64 or -Parch=arm64 to narrow local packaging and staging.
+// Omit -Parch to build the universal dual-architecture distributable.
+// Pass -Parch=win64 or -Parch=arm64 for a local single-architecture package.
 def isNarrowedArchBuild = archProperty != null
-logger.lifecycle("Build target arches: ${buildArches.join(', ')}" +
-        (isNarrowedArchBuild ? " (selected architecture)" : " (artifact matrix)"))
+logger.lifecycle("Package runtime arches: ${buildArches.join(', ')}" +
+        (isNarrowedArchBuild ? " (single-architecture artifact)" : " (universal artifact)"))
 
 def benchmarkJfrPath = providers.gradleProperty("benchmarkJfrPath")
 def benchmarkQuickPlayWorld = providers.gradleProperty("benchmarkQuickPlayWorld")

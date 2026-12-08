@@ -76,17 +76,15 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.javaTarget }}
       # The pinned runtime comes from public Packman; no credentials are used.
-      - name: Package target architecture
+      - name: Package universal target
         env:
           TARGET_MINECRAFT_VERSION: ${{ matrix.minecraftVersion }}
           TARGET_LOADER: ${{ matrix.loader }}
-          TARGET_ARCHITECTURE: ${{ matrix.architecture }}
           TARGET_PACKAGE_VERIFY_TASK: ${{ matrix.packageVerifyTask }}
         run: |
           & "$env:GITHUB_WORKSPACE\gradlew.bat" `
             $env:TARGET_PACKAGE_VERIFY_TASK `
-            "-PmcVersion=$env:TARGET_MINECRAFT_VERSION" "-Ploader=$env:TARGET_LOADER" `
-            "-Parch=$env:TARGET_ARCHITECTURE"
+            "-PmcVersion=$env:TARGET_MINECRAFT_VERSION" "-Ploader=$env:TARGET_LOADER"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   build:

@@ -9,8 +9,8 @@ apply from: rootProject.file('gradle/loader-module.gradle')
 
 def neoForgeVersion = loaderState.loader.version
 def isNarrowedArchBuild = archProperty != null
-logger.lifecycle("Build target arches: ${buildArches.join(', ')}" +
-        (isNarrowedArchBuild ? ' (selected architecture)' : ' (artifact matrix)'))
+logger.lifecycle("Package runtime arches: ${buildArches.join(', ')}" +
+        (isNarrowedArchBuild ? ' (single-architecture artifact)' : ' (universal artifact)'))
 
 neoForge {
     version = neoForgeVersion

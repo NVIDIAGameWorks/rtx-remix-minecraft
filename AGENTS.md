@@ -69,12 +69,14 @@ Ordinary `build` and `test` tasks for the declared loaders compile and verify Ja
 without staging native payloads. Each loader's `runClient` depends on the
 shared runtime setup and applies that loader's resource-pack migration;
 `package` also builds and embeds the selected native payload. Lightweight
-development JARs go under each module's `build/libs/`, and one self-contained
-JAR per selected architecture goes under each module's `build/distributions/`.
+development JARs go under each module's `build/libs/`. By default, each loader
+produces one self-contained `-universal.jar` with both native architectures
+under its `build/distributions/`; `-Parch=` narrows local packaging to one
+architecture-specific JAR.
 Packaging verifies inclusion of every `packaging/licenses/` file and excludes
 PDB symbols plus Python interpreter and binding payloads. Staged and packaged
 contents must agree with `NativeExtractor`.
-A release carries one JAR per declared loader and architecture plus the other release content
+A release carries one universal JAR per declared loader plus the other release content
 that `stageReleaseAssets` collects: the RTX Remix Materials and RTX Remix
 Showcase World zips, which
 `materialsArchive` and `worldArchive` build from what `fetchReleaseContent`
@@ -86,8 +88,8 @@ root [`build.gradle`](build.gradle) for the shared staging inventory.
 
 The release archive stages thin loader components under `components/<loader-id>/`
 and each native architecture once under `runtime/`. Its installer assembles
-the selected loader and host architecture into a self-contained JAR equivalent
-in content to the loader-and-architecture JAR published separately for manual
+the selected loader and host architecture into a self-contained JAR containing
+the host-specific subset of the universal JAR published separately for manual
 launcher installs.
 
 Do not run Gradle while a client from the same checkout is up: staging can fail
@@ -100,7 +102,7 @@ police checkout cleanliness.
 `main` contains every maintained Minecraft target under `versions/`.
 `project-state.json` marks each version `primary`, `active`, `maintenance`, or
 `archived`; CI expands the catalog into one build/test job per version/loader
-target and one packaging job per version/loader/architecture artifact.
+target and one universal packaging job per version/loader.
 Release tags are immutable. The default target keeps the ordinary
 `v<mod-version>` tag, while another target qualifies new tags with its
 Minecraft version.

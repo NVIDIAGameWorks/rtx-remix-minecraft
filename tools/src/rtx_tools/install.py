@@ -29,20 +29,24 @@ def development_mod_jar(project_dir: Path, mod_loader: str) -> Path | None:
 
 
 def packaged_mod_jar(project_dir: Path, mod_loader: str, arch: str) -> Path | None:
-    """The declared self-contained JAR for one loader and architecture."""
+    """A local single-architecture JAR, falling back to the universal release."""
     registry_dir = project_dir if (project_dir / loader_registry.MANIFEST_NAME).is_file() else None
     registry = loader_registry.load_registry(registry_dir)
     loader = registry.get(mod_loader)
     normalized_arch = arch.lower()
     if normalized_arch not in registry.architectures:
         return None
-    name = loader.packaged_jar_pattern.format(
-        modVersion=registry.mod_version,
-        minecraftVersion=registry.minecraft_version,
-        architecture=normalized_arch,
-    )
-    candidate = loader.project_path(project_dir, loader.packaged_jar_dir) / name
-    return candidate if candidate.is_file() else None
+    directory = loader.project_path(project_dir, loader.packaged_jar_dir)
+    for variant in (normalized_arch, "universal"):
+        name = loader.packaged_jar_pattern.format(
+            modVersion=registry.mod_version,
+            minecraftVersion=registry.minecraft_version,
+            architecture=variant,
+        )
+        candidate = directory / name
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _install_mod_jar(mod_jar: Path, game_dir: Path, installed_name: str) -> Path:
@@ -119,7 +123,7 @@ def install_packaged_build(
     mod_jar = packaged_mod_jar(project_dir, mod_loader, arch)
     if mod_jar is None:
         print(
-            f"ERROR: no packaged {loader.display_name} {arch} JAR matching "
+            f"ERROR: no packaged {loader.display_name} JAR compatible with {arch} matching "
             f"{loader.packaged_jar_dir}/{loader.packaged_jar_pattern}."
         )
         return 1

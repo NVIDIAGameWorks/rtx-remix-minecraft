@@ -3147,9 +3147,8 @@ def run_gradle_build(
         loader.test_task,
         *registry.gradle_arguments(loader.id),
         f"-Parch={arch}",
-        "--console=plain",
-        "--quiet",
     ]
+    args.extend(["--console=plain", "--quiet"])
     started = time.time()
     print(f"Running {loader.display_name} Gradle {task} for arch={arch} (timeout={timeout_seconds}s)...")
     util.run(args, cwd=project, env=gradle_env(), timeout=timeout_seconds)

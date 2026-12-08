@@ -216,16 +216,13 @@ foreach ($versionProperty in $versionProperties) {
             packageTask = [string]$gradle.package
         }
         $targets += $target
-        foreach ($architecture in $architectures) {
-            $packageTarget = [ordered]@{}
-            foreach ($key in $target.Keys) {
-                $packageTarget[$key] = $target[$key]
-            }
-            $packageTarget['architecture'] = $architecture
-            $taskSuffix = if ($architecture -eq 'win64') { 'Win64' } else { 'Arm64' }
-            $packageTarget['packageVerifyTask'] = "${projectPath}:verifyPackageJar${taskSuffix}"
-            $packageTargets += $packageTarget
+        $packageTarget = [ordered]@{}
+        foreach ($key in $target.Keys) {
+            $packageTarget[$key] = $target[$key]
         }
+        $packageTarget['architecture'] = 'universal'
+        $packageTarget['packageVerifyTask'] = "${projectPath}:verifyPackageJarUniversal"
+        $packageTargets += $packageTarget
     }
     if ($normalizedLoaders -cnotcontains $defaultLoader) {
         throw "project-state.json $versionPath.defaultLoader '$defaultLoader' is not present in loaders."
@@ -302,28 +299,26 @@ if ($GitHubOutput) {
 if ($ReleaseAssetsDirectory) {
     $assetDirectory = (Resolve-Path -LiteralPath $ReleaseAssetsDirectory).Path
     $releaseJars = @(Get-ChildItem -LiteralPath $assetDirectory -File -Filter '*.jar')
-    $expectedJarCount = $targetVersion.LoaderIds.Count * $architectures.Count
+    $expectedJarCount = $targetVersion.LoaderIds.Count
     if ($releaseJars.Count -ne $expectedJarCount) {
-        throw "Expected one staged release JAR per loader and architecture for Minecraft $targetVersionId ($expectedJarCount); found $($releaseJars.Count)."
+        throw "Expected one staged universal release JAR per loader for Minecraft $targetVersionId ($expectedJarCount); found $($releaseJars.Count)."
     }
     foreach ($loaderProperty in $targetVersion.LoaderProperties) {
         $loaderId = $loaderProperty.Name
         $loader = $loaderProperty.Value
         $distributionDirectory = Join-Path $projectRoot "$($loader.module)\build\distributions"
-        foreach ($architecture in $architectures) {
-            $name = "$modId-$modVersion-mc$targetVersionId-$loaderId-$architecture.jar"
-            $moduleJar = Join-Path $distributionDirectory $name
-            $releaseJar = Join-Path $assetDirectory $name
-            if (-not (Test-Path -LiteralPath $moduleJar -PathType Leaf)) {
-                throw "No packaged JAR exists for target '$targetVersionId/$loaderId/$architecture'."
-            }
-            if (-not (Test-Path -LiteralPath $releaseJar -PathType Leaf)) {
-                throw "The staged release assets do not contain '$name'."
-            }
-            if ((Get-FileHash -LiteralPath $moduleJar -Algorithm SHA256).Hash -ne
-                (Get-FileHash -LiteralPath $releaseJar -Algorithm SHA256).Hash) {
-                throw "The staged '$name' does not match its packaged module artifact."
-            }
+        $name = "$modId-$modVersion-mc$targetVersionId-$loaderId-universal.jar"
+        $moduleJar = Join-Path $distributionDirectory $name
+        $releaseJar = Join-Path $assetDirectory $name
+        if (-not (Test-Path -LiteralPath $moduleJar -PathType Leaf)) {
+            throw "No universal packaged JAR exists for target '$targetVersionId/$loaderId'."
+        }
+        if (-not (Test-Path -LiteralPath $releaseJar -PathType Leaf)) {
+            throw "The staged release assets do not contain '$name'."
+        }
+        if ((Get-FileHash -LiteralPath $moduleJar -Algorithm SHA256).Hash -ne
+            (Get-FileHash -LiteralPath $releaseJar -Algorithm SHA256).Hash) {
+            throw "The staged '$name' does not match its packaged module artifact."
         }
     }
     @(

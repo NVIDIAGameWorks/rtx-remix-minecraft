@@ -288,11 +288,13 @@ shell. Use `fabric` to switch back.
 compilation without fetching or staging the runtime or compiling the JNI
 bridge. It is a useful iteration check, not validation of native integration.
 
-The root `package` task produces one self-contained JAR per declared loader
-and architecture under that module's `build/distributions/`. Each embeds the
-runtime, gameplay conf payload, runtime textures, and baseline PBR textures. To
-try one in a normal Minecraft 1.21.1 installation, use the matching loader and
-add Fabric API for the Fabric build.
+The root `package` task produces one self-contained universal JAR per declared
+loader under that module's `build/distributions/`. Each embeds the win64 and
+ARM64 runtimes, gameplay conf payload, runtime textures, and baseline PBR
+textures. To try one in a normal Minecraft 1.21.1 installation, use the
+matching loader and add Fabric API for the Fabric build. Pass
+`-Parch=win64` or `-Parch=arm64` to produce a smaller local artifact containing
+only that architecture.
 
 `releaseArchive` carries thin loader components under `components/<loader-id>/` and
 one shared payload per architecture under `runtime/`. Its installer combines
@@ -321,8 +323,8 @@ permitted. The task also requires every `packaging/licenses/` file in the JAR.
 
 | `package` invocation | Output |
 |---|---|
-| `package` | One win64 and one arm64 self-contained JAR per declared loader |
-| `package -Ploader=<loader-id>` | One win64 and one arm64 self-contained JAR for the selected loader |
+| `package` | One universal win64 + ARM64 self-contained JAR per declared loader |
+| `package -Ploader=<loader-id>` | One universal win64 + ARM64 self-contained JAR for the selected loader |
 | `package -Parch=win64` | Declared loader JARs, win64 only; skips the arm64 bridge compile |
 | `package -Parch=arm64` | Declared loader JARs, arm64 only; useful for cross-building for device testing |
 
@@ -335,7 +337,8 @@ notices beside them. It writes that layout as
 `rtx-remix-renderer-mc<minecraft-version>-<mod-version>-installer.zip` in
 `build/distributions/`. The installed JAR carries only the host architecture.
 The standalone artifacts use
-`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>-<architecture>.jar`.
+`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>-universal.jar`;
+local `-Parch` builds replace `universal` with the selected architecture.
 The baseline resource pack is built into every standalone and assembled JAR.
 
 `fetchReleaseContent` pulls the pack and world through Packman into
@@ -347,7 +350,7 @@ content. Because the installer finds the zips by name, `fetchReleaseContent`
 refuses a pack version that does not read `1.2.3` or a world version that does
 not read `v1.2.3`, its `v` optional. `materialsArchive` and `worldArchive` zip
 the two with the files in `packaging/content/`, and `stageReleaseAssets`
-collects one JAR per declared loader and architecture plus the Materials zip,
+collects one universal JAR per declared loader plus the Materials zip,
 Showcase World zip, and installer bundle in
 `build/release-assets/`. Only these release tasks fetch the pack and world;
 `build`, `test`, and `package` never do.
@@ -570,8 +573,8 @@ points to a bridge that was not rebuilt or loaded, or the wrong architecture.
 For an ARM64 toolset failure,
 `:<loader-id>:verifyPackageJar -Parch=win64` checks one loader's
 single-architecture package contents without running the tests. The universal
-installer always needs both toolchains; standalone JARs can still be built
-with `package -Parch=win64`.
+CurseForge JAR and installer always need both toolchains; local
+single-architecture JARs can still be built with `package -Parch=win64`.
 
 ## Where To Go Next
 

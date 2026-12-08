@@ -341,17 +341,29 @@ class BuildConfigurationTests(unittest.TestCase):
         # JAR must carry every runtime texture for NativeExtractor to write into the game directory.
         build = LOADER_BUILD.read_text(encoding="utf-8")
         policy = RUNTIME_POLICY.read_text(encoding="utf-8")
-        package = re.search(r"(?ms)^def packageJarTasks = buildArches.collectEntries \{ arch ->(.+?)^\}", build)
+        package = re.search(
+            r"(?ms)^def packageJarTasks = packageRuntimeArches.collectEntries \{ variant, runtimeArches ->(.+?)^\}",
+            build,
+        )
         verify = re.search(r"(?ms)^def verifyPackageJarTasks = packageJarArchives.collectEntries \{(.+?)^\}", build)
         assert package is not None and verify is not None
         self.assertIn("dependsOn ':fetchRuntimeTextures'", package.group(1))
-        self.assertIn("with runtimePayloadSpec(repoRoot, [arch])", package.group(1))
+        self.assertIn("with runtimePayloadSpec(repoRoot, runtimeArches)", package.group(1))
         self.assertIn("verifyRuntimePayloadArchive(", verify.group(1))
         self.assertRegex(policy, r"from\(new File\(repoRoot, 'remix-runtime/textures'\)\) \{")
         self.assertIn("into 'native/textures'", policy)
         self.assertIn("include runtimeTextureFiles", policy)
         self.assertIn('required.add("native/textures/${it}")', policy)
         self.assertNotIn("must not contain packaging textures", build)
+
+    def test_default_distributable_is_universal_but_arch_can_be_narrowed(self):
+        build = LOADER_BUILD.read_text(encoding="utf-8")
+        declaration = re.search(r"(?ms)^def packageRuntimeArches = (.+?)^def packageJarTasks", build)
+        self.assertIsNotNone(declaration)
+        assert declaration is not None
+        self.assertIn("? [universal: supportedRuntimeArches]", declaration.group(1))
+        self.assertIn(": [(archProperty): [archProperty]]", declaration.group(1))
+        self.assertIn("checkRuntimeSourceHomogeneity(repoRoot, runtimeArches)", build)
 
     def test_release_archive_zips_the_staged_installable_tree(self):
         build = (REPO_ROOT / "build.gradle").read_text(encoding="utf-8")
@@ -376,13 +388,13 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertIn("archiveClassifier.set('installer')", body)
         # The installer's name stays apart from both loader JARs, which have no classifier.
         jar = re.search(
-            r"(?ms)^def packageJarTasks = buildArches.collectEntries \{ arch ->(.+?)^\}",
+            r"(?ms)^def packageJarTasks = packageRuntimeArches.collectEntries \{ variant, runtimeArches ->(.+?)^\}",
             LOADER_BUILD.read_text(encoding="utf-8"),
         )
         assert jar is not None
         self.assertNotIn("archiveClassifier", jar.group(1))
 
-    def test_release_assets_include_every_loader_architecture_jar(self):
+    def test_release_assets_include_every_loader_universal_jar(self):
         build = (REPO_ROOT / "build.gradle").read_text(encoding="utf-8")
         assets = re.search(
             r"(?ms)^def stageReleaseAssetsTask = tasks.register\('stageReleaseAssets', Sync\) \{(.+?)^\}",
@@ -394,9 +406,9 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertIn("dependsOn declaredLoaders.collect { it.gradle['package'] }", body)
         self.assertIn("into layout.buildDirectory.dir('release-assets')", body)
         self.assertIn("duplicatesStrategy = DuplicatesStrategy.FAIL", body)
-        # Every declared loader JAR, both content zips, and the bundle, and nothing else.
-        self.assertIn("buildArches.each { arch ->", body)
-        self.assertIn("from(loaderArchives[loader.id][arch])", body)
+        # Every declared loader's universal JAR, both content zips, and the bundle, and nothing else.
+        self.assertIn("packageVariants.each { variant ->", body)
+        self.assertIn("from(loaderArchives[loader.id][variant])", body)
         self.assertIn("from(materialsArchiveTask)", body)
         self.assertIn("from(worldArchiveTask)", body)
         self.assertIn("from(releaseArchiveTask)", body)

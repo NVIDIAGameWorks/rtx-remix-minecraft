@@ -726,7 +726,8 @@ function Get-ModArtifactLoader {
         $published = $published.Replace([regex]::Escape('{modVersion}'), '.+')
         $published = $published.Replace([regex]::Escape('{minecraftVersion}'), '.+')
         $architecturePattern = '(?:' +
-            (($script:ARCHITECTURES | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+            ((@($script:ARCHITECTURES) + @('universal') |
+                ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
         $published = $published.Replace([regex]::Escape('{architecture}'), $architecturePattern)
         $published = "^${published}$"
         if ($FileName -match $published) { return $loader.DisplayName }

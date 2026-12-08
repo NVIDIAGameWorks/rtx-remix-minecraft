@@ -42,7 +42,8 @@ It holds one thin component for each loader declared by the release
 and the installer that sets them up. The installer asks which loader to use;
 it combines that component with the host architecture's runtime and installs
 the resulting self-contained JAR. For manual installation, download the
-matching loader-and-architecture JAR published separately with the release.
+matching loader's universal JAR published separately with the release; it
+contains both supported native architectures.
 
 ## Install in four steps
 

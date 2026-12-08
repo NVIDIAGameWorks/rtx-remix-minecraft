@@ -22,6 +22,7 @@ def baseVersion = targetState.mod.version
 def minecraftVersion = targetState.minecraft.version
 def archProperty = providers.gradleProperty('arch').orNull
 def buildArches = resolveRuntimeArches(archProperty)
+def packageVariants = archProperty == null ? ['universal'] : buildArches
 def currentRuntimeArch = System.getProperty('os.arch') == 'aarch64' ? 'arm64' : 'win64'
 def runtimeArch = archProperty ?: currentRuntimeArch
 
@@ -348,14 +349,14 @@ def worldArchiveTask = tasks.register('worldArchive', Zip) {
 }
 
 def loaderArchives = declaredLoaders.collectEntries { loader ->
-    [(loader.id): buildArches.collectEntries { arch ->
-        [(arch): layout.projectDirectory.file(
+    [(loader.id): packageVariants.collectEntries { variant ->
+        [(variant): layout.projectDirectory.file(
                 "${loader.module}/build/distributions/" +
                 runtimeArtifactFileName(
                         loader.packagedArtifact.pattern,
                         baseVersion,
                         targetState.minecraft.version,
-                        arch))]
+                        variant))]
     }]
 }
 def installerThinArchives = declaredLoaders.collectEntries { loader ->
@@ -432,8 +433,8 @@ def stageReleaseAssetsTask = tasks.register('stageReleaseAssets', Sync) {
     into layout.buildDirectory.dir('release-assets')
     duplicatesStrategy = DuplicatesStrategy.FAIL
     declaredLoaders.each { loader ->
-        buildArches.each { arch ->
-            from(loaderArchives[loader.id][arch])
+        packageVariants.each { variant ->
+            from(loaderArchives[loader.id][variant])
         }
     }
     from(materialsArchiveTask)

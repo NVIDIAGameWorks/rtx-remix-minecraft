@@ -15,7 +15,7 @@ ext.resolveRuntimeArches = { Object archValue ->
     if (arch != null && !supportedRuntimeArches.contains(arch)) {
         throw new GradleException(
                 "Invalid -Parch value: '${arch}'. Use win64 or arm64 " +
-                '(or omit to build every architecture artifact).')
+                '(or omit to build the universal dual-architecture artifact).')
     }
     arch == null ? supportedRuntimeArches : [arch]
 }
@@ -99,7 +99,7 @@ ext.checkRuntimeSourceHomogeneity = { File repoRoot, List<String> arches ->
 
     def localArches = sources.findAll { key, value -> value.type == 'local' }.keySet()
     def managedArches = sources.findAll { key, value -> value.type == 'managed' }.keySet()
-    def message = new StringBuilder('\nERROR: installer bundle requires every architecture from the same source.\n')
+    def message = new StringBuilder('\nERROR: universal packaging requires every architecture from the same source.\n')
     sources.each { arch, info ->
         if (info.type == 'local') {
             def source = info.detail.readLines().find { it.startsWith('source:') } ?: 'source: (unknown)'

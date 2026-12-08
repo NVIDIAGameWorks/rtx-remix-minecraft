@@ -157,56 +157,66 @@ jar {
 }
 
 def packageSourceTask = tasks.named(loader.packageSourceTask)
-def packageJarTasks = buildArches.collectEntries { arch ->
-    def taskSuffix = arch == 'win64' ? 'Win64' : 'Arm64'
-    [(arch): tasks.register("packageJar${taskSuffix}", Zip) {
-        description = "Assembles the ${loader.displayName} ${arch} distributable JAR"
+def packageRuntimeArches = archProperty == null
+        ? [universal: supportedRuntimeArches]
+        : [(archProperty): [archProperty]]
+def packageJarTasks = packageRuntimeArches.collectEntries { variant, runtimeArches ->
+    def taskSuffix = variant == 'win64' ? 'Win64' : variant == 'arm64' ? 'Arm64' : 'Universal'
+    [(variant): tasks.register("packageJar${taskSuffix}", Zip) {
+        description = "Assembles the ${loader.displayName} ${variant} distributable JAR"
         group = 'build'
         dependsOn packageSourceTask
-        dependsOn arch == 'win64' ? ':fetchRuntimeSdkWin64' : ':fetchRuntimeSdkArm64'
-        dependsOn arch == 'win64' ? ':compileNativeWin64' : ':compileNativeArm64'
+        dependsOn runtimeArches.collect {
+            it == 'win64' ? ':fetchRuntimeSdkWin64' : ':fetchRuntimeSdkArm64'
+        }
+        dependsOn runtimeArches.collect {
+            it == 'win64' ? ':compileNativeWin64' : ':compileNativeArm64'
+        }
         dependsOn ':fetchRuntimeTextures'
 
         archiveFileName.set(runtimeArtifactFileName(
                 loader.packagedArtifact.pattern,
                 state.mod.version,
                 state.minecraft.version,
-                arch))
+                variant))
         destinationDirectory.set(layout.buildDirectory.dir('distributions'))
         configureReproducibleRuntimeArchive(delegate)
 
+        doFirst {
+            checkRuntimeSourceHomogeneity(repoRoot, runtimeArches)
+        }
         from({ zipTree(packageSourceTask.get().archiveFile.get().asFile) })
-        with runtimePayloadSpec(repoRoot, [arch])
+        with runtimePayloadSpec(repoRoot, runtimeArches)
     }]
 }
 
 def packageJarTask = tasks.register('packageJar') {
-    description = "Assembles the selected ${loader.displayName} architecture JARs"
+    description = "Assembles the selected ${loader.displayName} distributable JAR"
     group = 'build'
     dependsOn packageJarTasks.values()
 }
 
-def packageJarArchives = packageJarTasks.collectEntries { arch, task ->
-    [(arch): task.flatMap { it.archiveFile }]
+def packageJarArchives = packageJarTasks.collectEntries { variant, task ->
+    [(variant): task.flatMap { it.archiveFile }]
 }
-def verifyPackageJarTasks = packageJarArchives.collectEntries { arch, archive ->
-    def taskSuffix = arch == 'win64' ? 'Win64' : 'Arm64'
-    [(arch): tasks.register("verifyPackageJar${taskSuffix}") {
-        description = "Verifies the ${loader.displayName} ${arch} distributable runtime payload"
+def verifyPackageJarTasks = packageJarArchives.collectEntries { variant, archive ->
+    def taskSuffix = variant == 'win64' ? 'Win64' : variant == 'arm64' ? 'Arm64' : 'Universal'
+    [(variant): tasks.register("verifyPackageJar${taskSuffix}") {
+        description = "Verifies the ${loader.displayName} ${variant} distributable runtime payload"
         group = 'verification'
-        dependsOn packageJarTasks[arch]
+        dependsOn packageJarTasks[variant]
         inputs.file(archive)
         inputs.dir(rootProject.file('packaging/rtx-remix'))
         inputs.dir(rootProject.file('packaging/licenses'))
 
         doLast {
             verifyRuntimePayloadArchive(
-                    archive.get().asFile, repoRoot, [arch], [loader.metadataFile])
+                    archive.get().asFile, repoRoot, packageRuntimeArches[variant], [loader.metadataFile])
         }
     }]
 }
 def verifyPackageJarTask = tasks.register('verifyPackageJar') {
-    description = "Verifies the selected ${loader.displayName} architecture JARs"
+    description = "Verifies the selected ${loader.displayName} distributable JAR"
     group = 'verification'
     dependsOn verifyPackageJarTasks.values()
 }

@@ -3970,6 +3970,7 @@ def test_run_gradle_build_keeps_development_runtime_variants_thin(
     runner.run_gradle_build("win64", ci=False, mod_loader=mod_loader, packaged=False)
 
     assert run.call_args.args[0][:2] == [str(project / "gradlew.bat"), PROJECT_STATE.get(mod_loader).build_task]
+    assert "-Parch=win64" in run.call_args.args[0]
 
 
 @pytest.mark.parametrize("mod_loader", PROJECT_STATE.ids)

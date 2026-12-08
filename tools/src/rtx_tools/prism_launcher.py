@@ -351,7 +351,9 @@ class PrismLauncher:
                 env=runner.gradle_env(),
             )
         if install.packaged_mod_jar(project, mod_loader, arch) is None:
-            raise LaunchBlocked(f"No packaged {loader.display_name} {arch} mod JAR exists. Rerun without --no-build.")
+            raise LaunchBlocked(
+                f"No packaged {loader.display_name} mod JAR compatible with {arch} exists. Rerun without --no-build."
+            )
         self._runtime_probe = runtime_compat.warn_if_incompatible(
             project,
             arch,
