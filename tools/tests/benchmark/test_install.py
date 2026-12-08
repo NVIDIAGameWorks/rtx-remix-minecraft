@@ -115,10 +115,9 @@ def test_packaged_mod_jar_falls_back_to_the_declared_universal_artifact(
     arch: str,
 ):
     loader = PROJECT_STATE.get(mod_loader)
-    name = loader.packaged_jar_pattern.format(
+    name = loader.packaged_jar_pattern.replace("-{architecture}", "").format(
         modVersion=PROJECT_STATE.mod_version,
         minecraftVersion=PROJECT_STATE.minecraft_version,
-        architecture="universal",
     )
     packaged = tmp_path / loader.packaged_jar_dir / name
     write_file(packaged, b"jar")
@@ -135,7 +134,7 @@ def test_packaged_mod_jar_uses_a_single_architecture_build_when_present(tmp_path
     )
     packaged = tmp_path / loader.packaged_jar_dir / name
     write_file(packaged, b"jar")
-    universal = packaged.with_name(packaged.name.replace("-arm64.jar", "-universal.jar"))
+    universal = packaged.with_name(packaged.name.replace("-arm64.jar", ".jar"))
     write_file(universal, b"universal")
 
     assert install.packaged_mod_jar(tmp_path, loader.id, "arm64") == packaged
@@ -146,10 +145,9 @@ def test_packaged_install_leaves_runtime_extraction_to_the_mod(tmp_path: Path, m
     game = tmp_path / "game"
     loader = PROJECT_STATE.get("fabric")
     arch = "win64"
-    name = loader.packaged_jar_pattern.format(
+    name = loader.packaged_jar_pattern.replace("-{architecture}", "").format(
         modVersion=PROJECT_STATE.mod_version,
         minecraftVersion=PROJECT_STATE.minecraft_version,
-        architecture="universal",
     )
     packaged = project / loader.packaged_jar_dir / name
     packaged.parent.mkdir(parents=True)

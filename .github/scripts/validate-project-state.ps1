@@ -307,7 +307,7 @@ if ($ReleaseAssetsDirectory) {
         $loaderId = $loaderProperty.Name
         $loader = $loaderProperty.Value
         $distributionDirectory = Join-Path $projectRoot "$($loader.module)\build\distributions"
-        $name = "$modId-$modVersion-mc$targetVersionId-$loaderId-universal.jar"
+        $name = "$modId-$modVersion-mc$targetVersionId-$loaderId.jar"
         $moduleJar = Join-Path $distributionDirectory $name
         $releaseJar = Join-Path $assetDirectory $name
         if (-not (Test-Path -LiteralPath $moduleJar -PathType Leaf)) {

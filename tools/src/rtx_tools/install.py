@@ -38,7 +38,10 @@ def packaged_mod_jar(project_dir: Path, mod_loader: str, arch: str) -> Path | No
         return None
     directory = loader.project_path(project_dir, loader.packaged_jar_dir)
     for variant in (normalized_arch, "universal"):
-        name = loader.packaged_jar_pattern.format(
+        pattern = loader.packaged_jar_pattern
+        if variant == "universal":
+            pattern = pattern.replace("-{architecture}", "")
+        name = pattern.format(
             modVersion=registry.mod_version,
             minecraftVersion=registry.minecraft_version,
             architecture=variant,

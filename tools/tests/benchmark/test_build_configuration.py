@@ -358,12 +358,14 @@ class BuildConfigurationTests(unittest.TestCase):
 
     def test_default_distributable_is_universal_but_arch_can_be_narrowed(self):
         build = LOADER_BUILD.read_text(encoding="utf-8")
+        policy = RUNTIME_POLICY.read_text(encoding="utf-8")
         declaration = re.search(r"(?ms)^def packageRuntimeArches = (.+?)^def packageJarTasks", build)
         self.assertIsNotNone(declaration)
         assert declaration is not None
         self.assertIn("? [universal: supportedRuntimeArches]", declaration.group(1))
         self.assertIn(": [(archProperty): [archProperty]]", declaration.group(1))
         self.assertIn("checkRuntimeSourceHomogeneity(repoRoot, runtimeArches)", build)
+        self.assertIn("resolved.replace('-{architecture}', '')", policy)
 
     def test_release_archive_zips_the_staged_installable_tree(self):
         build = (REPO_ROOT / "build.gradle").read_text(encoding="utf-8")

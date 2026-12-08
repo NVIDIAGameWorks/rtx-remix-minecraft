@@ -83,9 +83,9 @@ breaks, report it (see below); that is how it gets fixed.
 | `THIRD_PARTY_NOTICES.md`, `packaging\licenses\` | The third-party components the mod JAR carries, chiefly the RTX Remix runtime, and their license texts |
 
 Published standalone mod files use
-`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>-universal.jar`
-and carry both native architectures. Local `package -Parch=<architecture>`
-builds use the architecture in that final name instead. The installer assembles
+`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>.jar` and carry
+both native architectures. Local `package -Parch=<architecture>` builds append
+the architecture after the loader. The installer assembles
 only the host architecture from the loader and runtime components, then puts
 that file in the launcher's `mods` folder under the stable loader-specific name
 declared by `project-state.json`.

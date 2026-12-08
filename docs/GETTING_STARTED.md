@@ -337,8 +337,8 @@ notices beside them. It writes that layout as
 `rtx-remix-renderer-mc<minecraft-version>-<mod-version>-installer.zip` in
 `build/distributions/`. The installed JAR carries only the host architecture.
 The standalone artifacts use
-`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>-universal.jar`;
-local `-Parch` builds replace `universal` with the selected architecture.
+`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>.jar`;
+local `-Parch` builds append the selected architecture after the loader.
 The baseline resource pack is built into every standalone and assembled JAR.
 
 `fetchReleaseContent` pulls the pack and world through Packman into

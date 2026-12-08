@@ -37,10 +37,12 @@ ext.runtimePackageVersion = { File repoRoot, String baseVersion ->
 
 ext.runtimeArtifactFileName = {
         String pattern, String modVersion, String minecraftVersion, String arch ->
-    pattern
+    def resolved = pattern
             .replace('{modVersion}', modVersion)
             .replace('{minecraftVersion}', minecraftVersion)
-            .replace('{architecture}', arch)
+    arch == 'universal'
+            ? resolved.replace('-{architecture}', '')
+            : resolved.replace('{architecture}', arch)
 }
 
 ext.runtimeSdkExclusions = { details ->

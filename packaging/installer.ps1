@@ -725,9 +725,10 @@ function Get-ModArtifactLoader {
         $published = [regex]::Escape($loader.PackagedArtifactPattern)
         $published = $published.Replace([regex]::Escape('{modVersion}'), '.+')
         $published = $published.Replace([regex]::Escape('{minecraftVersion}'), '.+')
+        $dualArchitecture = $published.Replace([regex]::Escape('-{architecture}'), '')
+        if ($FileName -match "^${dualArchitecture}$") { return $loader.DisplayName }
         $architecturePattern = '(?:' +
-            ((@($script:ARCHITECTURES) + @('universal') |
-                ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+            (($script:ARCHITECTURES | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
         $published = $published.Replace([regex]::Escape('{architecture}'), $architecturePattern)
         $published = "^${published}$"
         if ($FileName -match $published) { return $loader.DisplayName }

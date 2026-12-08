@@ -70,9 +70,9 @@ without staging native payloads. Each loader's `runClient` depends on the
 shared runtime setup and applies that loader's resource-pack migration;
 `package` also builds and embeds the selected native payload. Lightweight
 development JARs go under each module's `build/libs/`. By default, each loader
-produces one self-contained `-universal.jar` with both native architectures
-under its `build/distributions/`; `-Parch=` narrows local packaging to one
-architecture-specific JAR.
+produces one self-contained JAR with both native architectures under its
+`build/distributions/`; `-Parch=` narrows local packaging to one
+architecture-specific JAR whose filename carries that architecture.
 Packaging verifies inclusion of every `packaging/licenses/` file and excludes
 PDB symbols plus Python interpreter and binding payloads. Staged and packaged
 contents must agree with `NativeExtractor`.
