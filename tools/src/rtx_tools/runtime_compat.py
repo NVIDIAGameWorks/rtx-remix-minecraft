@@ -66,12 +66,12 @@ def _probe_in_subprocess(bridge: Path, runtime: Path) -> tuple[int | None, str |
         return None, f"probe returned an invalid result: {result.stdout.strip()!r}"
 
 
-def probe(project: Path, arch: str) -> ProbeResult | None:
+def probe(project: Path, arch: str, *, runtime_dir: Path | None = None) -> ProbeResult | None:
     """Check the built bridge against the runtime install will use, or None when either is absent."""
     from .install import runtime_source
 
     bridge = project / "build" / "native" / arch / "remixbridge.dll"
-    source = runtime_source(project, arch)
+    source = runtime_dir if runtime_dir is not None else runtime_source(project, arch)
     runtime = source / "d3d9.dll"
     if not bridge.is_file() or not runtime.is_file():
         return None
@@ -84,10 +84,10 @@ def probe(project: Path, arch: str) -> ProbeResult | None:
             f"run the tools from a native {arch} Python/uv environment to enable this check "
             f"(current interpreter: {sys.executable})",
             runtime,
-            "REMIX_BUILD" in os.environ,
+            runtime_dir is None and "REMIX_BUILD" in os.environ,
         )
     code, failure = _probe_in_subprocess(bridge, runtime)
-    return ProbeResult(code, failure, runtime, "REMIX_BUILD" in os.environ)
+    return ProbeResult(code, failure, runtime, runtime_dir is None and "REMIX_BUILD" in os.environ)
 
 
 def warn(result: ProbeResult | None) -> None:
@@ -119,9 +119,9 @@ def warn(result: ProbeResult | None) -> None:
     print(f"WARNING: the RTX Remix compatibility probe returned error code {code}.")
 
 
-def warn_if_incompatible(project: Path, arch: str) -> ProbeResult | None:
+def warn_if_incompatible(project: Path, arch: str, *, runtime_dir: Path | None = None) -> ProbeResult | None:
     """Probe and report compatibility, returning the result so a launcher can choose its policy."""
-    result = probe(project, arch)
+    result = probe(project, arch, runtime_dir=runtime_dir)
     warn(result)
     return result
 

@@ -75,13 +75,14 @@ packages on the proposed set.
 tools\rtx.bat launch --minecraft-version 1.21.1 --loader neoforge
 ```
 
-CI validates the checked-out manifest, derives its target matrix, then builds,
-tests, and packages every supported Minecraft-version/loader pair.
+CI validates the checked-out manifest, derives its target matrix, then builds
+and tests every supported Minecraft-version/loader combination. Its packaging
+job produces one dual-architecture universal JAR for each combination.
 
-Published loader JARs include the loader ID, Minecraft target, and mod version;
+Published loader JARs include the mod version, Minecraft target, and loader ID;
 the installer bundle includes the Minecraft target and mod version. Release
-staging contains one JAR per declared loader plus the target's other release
-content, so asset count is derived rather than fixed.
+staging contains one universal JAR per declared loader plus the target's
+other release content, so asset count is derived rather than fixed.
 
 ## Version Folders
 

@@ -120,6 +120,20 @@ def test_probe_uses_the_same_absolute_override_as_install(tmp_path, monkeypatch,
     assert seen == [override]
 
 
+def test_explicit_packaged_runtime_ignores_the_development_override(tmp_path, monkeypatch, win64_process):
+    project, _, packaged_runtime = staged_runtime(tmp_path)
+    monkeypatch.setenv("REMIX_BUILD", "local SDK")
+    seen = []
+    monkeypatch.setattr(
+        runtime_compat, "_probe_in_subprocess", lambda bridge, runtime: seen.append(runtime) or (0, None)
+    )
+
+    result = runtime_compat.probe(project, "win64", runtime_dir=packaged_runtime.parent)
+
+    assert result is not None and result.runtime == packaged_runtime and not result.override
+    assert seen == [packaged_runtime]
+
+
 def test_override_mismatch_names_the_override_instead_of_packman(tmp_path, monkeypatch, capsys, win64_process):
     project, _, _ = staged_runtime(tmp_path)
     override = project / "local SDK" / "d3d9.dll"

@@ -72,9 +72,9 @@ if it is missing and manages the shared Python environment (Python >=3.15,
 uv >=0.13). The staging command requires `d3d9.dll` in the source directory
 and checks its architecture against `--arch`. It copies the runtime into
 `remix-runtime/<arch>/`; it does not link to the source. Run
-`tools\rtx.bat sdk restage` after rebuilding the source runtime. `package`
-rejects a dual-architecture JAR whose runtimes came from different kinds of
-source, so stage both architectures the same way.
+`tools\rtx.bat sdk restage` after rebuilding the source runtime. The universal
+installer rejects runtimes from different kinds of source, so stage both
+architectures the same way before building `releaseArchive`.
 
 Without a path, `sdk local` reuses the recorded local source, then
 `sdk.localPath` from ignored `tools/config.local.json`, then
@@ -260,7 +260,7 @@ interactive readiness from the settled image.
 .\gradlew.bat build "-PmcVersion=1.21.1"                         # development JARs
 .\gradlew.bat test "-PmcVersion=1.21.1"                          # loader JUnit suites
 .\gradlew.bat package "-PmcVersion=1.21.1" -Parch=win64          # self-contained JARs
-.\gradlew.bat releaseArchive "-PmcVersion=1.21.1" -Parch=win64   # installer ZIP
+.\gradlew.bat releaseArchive "-PmcVersion=1.21.1"                # universal installer ZIP
 .\gradlew.bat stageReleaseAssets "-PmcVersion=1.21.1"            # release files
 ```
 
@@ -288,15 +288,18 @@ shell. Use `fabric` to switch back.
 compilation without fetching or staging the runtime or compiling the JNI
 bridge. It is a useful iteration check, not validation of native integration.
 
-The root `package` task produces one self-contained JAR per declared loader
-under that module's `build/distributions/`. Each embeds the
-runtime, gameplay conf payload, runtime textures, and baseline PBR textures. To
-try one in a normal Minecraft 1.21.1 installation, use the matching loader and
-add Fabric API for the Fabric build.
+The root `package` task produces one self-contained universal JAR per declared
+loader under that module's `build/distributions/`. Each embeds the win64 and
+ARM64 runtimes, gameplay conf payload, runtime textures, and baseline PBR
+textures. To try one in a normal Minecraft 1.21.1 installation, use the
+matching loader and add Fabric API for the Fabric build. Pass
+`-Parch=win64` or `-Parch=arm64` to produce a smaller local artifact containing
+only that architecture.
 
-`releaseArchive` contains every verified loader artifact under
-`mods/<loader-id>/`. Its installer supports the packaged catalog, migrates old generated
-baseline packs, and preserves user-pack ordering.
+`releaseArchive` carries thin loader components under `components/<loader-id>/` and
+one shared payload per architecture under `runtime/`. Its installer combines
+the selected loader and host architecture into a self-contained JAR, migrates
+old generated baseline packs, and preserves user-pack ordering.
 
 The neutral root owns native compilation, runtime fetching, and
 `setupRuntime`. Ordinary `build` and `test` tasks for declared modules compile
@@ -312,27 +315,31 @@ Each module's `build` produces a lightweight JAR that is not installable on its
 own. Its `package` embeds the runtime, `rtx.conf`, the gameplay conf payload,
 and the runtime textures.
 
-`verifyPackageJar` rejects Python interpreter and binding payloads because the
-runtime uses Python-free OpenUSD. Plain `.py` templates are not interpreters:
-`usd/usd/resources/codegenTemplates/__init__.py` is deliberately permitted.
-The task also requires every `packaging/licenses/` file in the JAR.
+`verifyPackageJar` rejects PDB symbols and Python interpreter or binding
+payloads. Release symbols are published separately by the runtime producer,
+and the runtime uses Python-free OpenUSD. Plain `.py` templates are not
+interpreters: `usd/usd/resources/codegenTemplates/__init__.py` is deliberately
+permitted. The task also requires every `packaging/licenses/` file in the JAR.
 
 | `package` invocation | Output |
 |---|---|
-| `package` | One dual-architecture fat JAR per declared loader. Needs both architectures staged from the same kind of source |
-| `package -Ploader=<loader-id>` | One dual-architecture fat JAR for the selected loader |
+| `package` | One universal win64 + ARM64 self-contained JAR per declared loader |
+| `package -Ploader=<loader-id>` | One universal win64 + ARM64 self-contained JAR for the selected loader |
 | `package -Parch=win64` | Declared loader JARs, win64 only; skips the arm64 bridge compile |
 | `package -Parch=arm64` | Declared loader JARs, arm64 only; useful for cross-building for device testing |
 
-`releaseArchive` runs every declared loader package verification task, then
-stages each JAR under `build/release/mods/<loader-id>/`, RTX Remix Materials under
+`releaseArchive` verifies each thin loader component, stages it under
+`build/release/components/<loader-id>/`, stages each runtime architecture once under
+`build/release/runtime/`, RTX Remix Materials under
 `build/release/resourcepacks/`, RTX Remix Showcase World under
 `build/release/saves/`, and the installer scripts, documentation, and license
 notices beside them. It writes that layout as
 `rtx-remix-renderer-mc<minecraft-version>-<mod-version>-installer.zip` in
-`build/distributions/`. The same `-Parch` selection applies to every JAR;
-omitting it includes both architectures. The baseline resource pack is built
-into every JAR.
+`build/distributions/`. The installed JAR carries only the host architecture.
+The standalone artifacts use
+`rtx-remix-renderer-<mod-version>-mc<minecraft-version>-<loader>.jar`;
+local `-Parch` builds append the selected architecture after the loader.
+The baseline resource pack is built into every standalone and assembled JAR.
 
 `fetchReleaseContent` pulls the pack and world through Packman into
 `remix-runtime/art-pack/` and `remix-runtime/world/` from the pins in
@@ -343,8 +350,8 @@ content. Because the installer finds the zips by name, `fetchReleaseContent`
 refuses a pack version that does not read `1.2.3` or a world version that does
 not read `v1.2.3`, its `v` optional. `materialsArchive` and `worldArchive` zip
 the two with the files in `packaging/content/`, and `stageReleaseAssets`
-collects one JAR per declared loader plus the Materials zip, Showcase World
-zip, and installer bundle in
+collects one universal JAR per declared loader plus the Materials zip,
+Showcase World zip, and installer bundle in
 `build/release-assets/`. Only these release tasks fetch the pack and world;
 `build`, `test`, and `package` never do.
 
@@ -546,7 +553,7 @@ removes its stale registration.
 | The build fails at `fetchRuntimeTextures` | Packman could not pull the runtime textures pinned in `packman/textures.packman.xml`. Check access to Packman's download host |
 | `releaseArchive` fails at `fetchReleaseContent` | Packman could not pull the pack or world pinned in `tools/config.json`, or the cached copy has no `pack.mcmeta` or `world/level.dat`. Check access to Packman's download host, or delete the folder the message names and build again. A message quoting both pins means a version the installer would not find by name; see [Other Commands](#other-commands) |
 | The build reports that the runtime textures are missing files | The shared Packman cache holds the package without its textures. Delete the folder the message names and build again; Packman downloads the package afresh |
-| `package` reports mixed sources | Stage both architectures from one kind of source, or package one with `-Parch=` |
+| `releaseArchive` reports mixed sources | Stage both architectures from one kind of source. Use `package -Parch=<arch>` only when building standalone JARs |
 | Empty or partial scene on first launch | Shader compilation. Wait for it to settle before reporting a defect |
 | Frame-time spikes at high render distance | Garbage collection is one possible cause. Every launch gives the Prism instance the tuned JVM arguments and their heap limit; check that `launch.jvmArgs` does not override them |
 | A clone or checkout reports `Filename too long` | Enable `git config --global core.longpaths true` before cloning, or choose a shorter checkout path |
@@ -565,8 +572,9 @@ points to a bridge that was not rebuilt or loaded, or the wrong architecture.
 
 For an ARM64 toolset failure,
 `:<loader-id>:verifyPackageJar -Parch=win64` checks one loader's
-single-architecture package contents without running the tests. The
-dual-architecture artifacts still need both toolchains.
+single-architecture package contents without running the tests. The universal
+CurseForge JAR and installer always need both toolchains; local
+single-architecture JARs can still be built with `package -Parch=win64`.
 
 ## Where To Go Next
 
