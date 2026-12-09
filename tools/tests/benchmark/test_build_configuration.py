@@ -419,7 +419,7 @@ class BuildConfigurationTests(unittest.TestCase):
 
     def test_ordinary_builds_do_not_fetch_release_content(self):
         # The world is hundreds of megabytes, so build, test and package must never pull it. Only release staging
-        # may name the content tasks. The tools suite does not run Gradle and the check workflow has no Java, so
+        # may name the content tasks. The tools suite does not run Gradle and the tooling job does not set up Java, so
         # this reads build.gradle instead of running `gradlew build --dry-run`.
         build = (REPO_ROOT / "build.gradle").read_text(encoding="utf-8")
         content = ("fetchReleaseContent", "materialsPackMeta", "materialsArchive", "worldArchive")

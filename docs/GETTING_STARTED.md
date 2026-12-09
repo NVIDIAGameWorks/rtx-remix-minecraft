@@ -384,15 +384,13 @@ the selected fixture's configuration, and explicit CLI overrides in that order.
 `check --tests` runs the pytest suite and needs no staged assets or runtime.
 See [Configuration](../tools/README.md#configuration).
 
-Pull requests and pushes run manifest-derived GitHub
-[`check`](../.github/workflows/check.yml) and
-[`build`](../.github/workflows/build.yml) workflows on Windows.
-The `check` workflow runs `tools\rtx.bat check --tests`. The `build` workflow
-validates project state, then builds, tests, packages, and verifies every
-declared Minecraft-version/loader target. All jobs use read-only
-repository permissions and no secrets. Pull request checks also scan
-the added commit messages. These workflows do not launch a GPU client, run
-benchmarks, or produce a release archive; run those locally when relevant. The
+Pull requests and pushes to `main` run the Windows
+[build workflow](../.github/workflows/build.yml). The `build` and `check`
+status checks share the per-target builds and tests. The former also covers
+package verification and uploads the native bridge symbols. The latter
+includes `tools\rtx.bat check --tests` and scans added commit messages on
+pull requests. CI uses read-only repository permissions and no secrets.
+Run GPU benchmarks and launch checks locally when relevant. The
 [`release`](../.github/workflows/release.yml) workflow builds the
 manifest-derived release files and runs only when a maintainer starts it; see
 [Releases](../CONTRIBUTING.md#releases). Runtime fetching has the publication
