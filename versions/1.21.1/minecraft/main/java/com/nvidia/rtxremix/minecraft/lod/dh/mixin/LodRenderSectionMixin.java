@@ -5,6 +5,7 @@
 package com.nvidia.rtxremix.minecraft.lod.dh.mixin;
 
 import com.nvidia.rtxremix.minecraft.lod.LodSection;
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
 import com.seibel.distanthorizons.core.pos.DhSectionPos;
 import com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection;
@@ -49,8 +50,11 @@ abstract class LodRenderSectionMixin {
     private void rtxremix$captureGeometry(CompletableFuture<Void> parentFuture,
                                           ArrayList<ByteBuffer> opaqueBuffers,
                                           ArrayList<ByteBuffer> transparentBuffers,
+                                          ArrayList<ByteBuffer> withoutSsaoBuffers,
+                                          EDhApiTerrainVertexFormat vertexFormat,
                                           CallbackInfoReturnable<CompletableFuture<LodBufferContainer>> cir) {
-        rtxremix$section.publishGeometry(opaqueBuffers, transparentBuffers);
+        rtxremix$section.publishGeometry(
+                opaqueBuffers, withoutSsaoBuffers, transparentBuffers, vertexFormat.bytesPerVertex);
     }
 
     @Inject(method = "setRenderingEnabled", at = @At("HEAD"))

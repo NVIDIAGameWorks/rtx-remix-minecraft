@@ -6,21 +6,14 @@ package com.nvidia.rtxremix.minecraft.lod;
 
 import com.nvidia.rtxremix.InstanceCategoryBit;
 import com.nvidia.rtxremix.InstanceInfoBlendEXT;
-import com.nvidia.rtxremix.MaterialInfo;
-import com.nvidia.rtxremix.MaterialInfoOpaqueEXT;
 import com.nvidia.rtxremix.RemixAPI;
-import com.nvidia.rtxremix.TextureFormat;
-import com.nvidia.rtxremix.TexturePurpose;
 import com.nvidia.rtxremix.Transform;
 import com.nvidia.rtxremix.minecraft.ClientViewDistance;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstance;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstanceStore;
 import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
-import com.nvidia.rtxremix.minecraft.asset.RemixMaterialStore;
 import com.nvidia.rtxremix.minecraft.asset.RemixMesh;
 import com.nvidia.rtxremix.minecraft.asset.RemixMeshStore;
-import com.nvidia.rtxremix.minecraft.asset.RemixTexture;
-import com.nvidia.rtxremix.minecraft.asset.RemixTextureStore;
 import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsCompat;
 import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsMixinPlugin;
 import com.nvidia.rtxremix.minecraft.profiling.PerformanceTimer;
@@ -29,7 +22,6 @@ import com.nvidia.rtxremix.minecraft.terrain.ColumnPublicationOrchestrator;
 import com.nvidia.rtxremix.minecraft.terrain.TerrainAssetRetirementQueue;
 import com.nvidia.rtxremix.minecraft.terrain.TerrainNativeCallStats;
 import com.nvidia.rtxremix.minecraft.texture.BlockTextureManager;
-import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -40,7 +32,6 @@ import org.lwjgl.opengl.NVXGPUMemoryInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -113,8 +104,9 @@ public final class LodTerrain {
         return thread;
     });
     private final ConcurrentLinkedQueue<BuildResult> completed = new ConcurrentLinkedQueue<>();
+    private final TerrainNativeCallStats nativeCalls = new TerrainNativeCallStats();
     private final TerrainAssetRetirementQueue retirement =
-            new TerrainAssetRetirementQueue(new TerrainNativeCallStats());
+            new TerrainAssetRetirementQueue(nativeCalls);
     private final List<LodSection> live = new ArrayList<>();
     private final ArrayDeque<LodSection> buildQueue = new ArrayDeque<>();
     private final List<LodSection> awaited = new ArrayList<>();
@@ -124,6 +116,35 @@ public final class LodTerrain {
     private final int cntAwaited;
     private final int cntLingering;
     private final int cntHeld;
+    private final int cntBuildQueue;
+    private final int cntBuildsInFlight;
+    private final int cntGeometryBytes;
+    private final int cntMeshBytes;
+    private final int cntAtlasTiles;
+    private final int cntAtlasBytes;
+    private final int cntInstalledSurfaces;
+    private final int cntRetireQueue;
+    private final int cntRetireBytes;
+    private final int cntGeometryPublications;
+    private final int cntGeometryCopyBytes;
+    private final int cntPendingGeometryReplaced;
+    private final int cntBuildRequests;
+    private final int cntBuildStarts;
+    private final int cntBuildCompletes;
+    private final int cntBuildDiscards;
+    private final int cntBuildFailures;
+    private final int cntMaterialChecks;
+    private final int cntMaterialTileScans;
+    private final int cntMaterialDeferrals;
+    private final int cntWaterRecuts;
+    private final int cntClipColumnTests;
+    private final int cntMeshesCreated;
+    private final int cntInstallBytes;
+    private final int cntInstancesAdded;
+    private final int cntInstancesRemoved;
+    private final int cntMeshesDestroyed;
+    private final int cntAtlasTilesCreated;
+    private final int cntAtlasTilesUpdated;
 
     private boolean enabled = true;
     private int frame;
@@ -132,6 +153,18 @@ public final class LodTerrain {
     private boolean remixDraws;
     private int epoch;
     private int buildsInFlight;
+    private long geometryBytes;
+    private long installedSurfaces;
+    private long buildRequests;
+    private long buildStarts;
+    private long buildCompletes;
+    private long buildDiscards;
+    private long buildFailures;
+    private long materialChecks;
+    private long materialTileScans;
+    private long materialDeferrals;
+    private long waterRecuts;
+    private long clipColumnTests;
     /**
      * The mesh data installed and the radius past which no section is drawn, pulled in from
      * infinity when the budget fills so that it is spent on the ground nearest the camera.
@@ -166,13 +199,42 @@ public final class LodTerrain {
     private ChunkManager clipTerrain;
     private ClientLevel clipLevel;
     private final LodMeshBuilder.ChunkTest columnDrawn = this::isColumnDrawn;
-    private RemixMaterial groundMaterial;
+    private final LodMaterialPalette materials = new LodMaterialPalette();
 
     public LodTerrain(PerformanceTimer timer) {
         this.timer = timer;
         cntAwaited = timer.registerCounter("Lod.Awaited");
         cntLingering = timer.registerCounter("Lod.Lingering");
         cntHeld = timer.registerCounter("Lod.Held");
+        cntBuildQueue = timer.registerCounter("Lod.BuildQueue");
+        cntBuildsInFlight = timer.registerCounter("Lod.BuildsInFlight");
+        cntGeometryBytes = timer.registerCounter("Lod.GeometryBytes");
+        cntMeshBytes = timer.registerCounter("Lod.MeshBytes");
+        cntAtlasTiles = timer.registerCounter("Lod.AtlasTiles");
+        cntAtlasBytes = timer.registerCounter("Lod.AtlasBytes");
+        cntInstalledSurfaces = timer.registerCounter("Lod.InstalledSurfaces");
+        cntRetireQueue = timer.registerCounter("Lod.RetireQueue");
+        cntRetireBytes = timer.registerCounter("Lod.RetireBytes");
+        cntGeometryPublications = timer.registerCounter("Lod.GeometryPublications");
+        cntGeometryCopyBytes = timer.registerCounter("Lod.GeometryCopyBytes");
+        cntPendingGeometryReplaced = timer.registerCounter("Lod.PendingGeometryReplaced");
+        cntBuildRequests = timer.registerCounter("Lod.BuildRequests");
+        cntBuildStarts = timer.registerCounter("Lod.BuildStarts");
+        cntBuildCompletes = timer.registerCounter("Lod.BuildCompletes");
+        cntBuildDiscards = timer.registerCounter("Lod.BuildDiscards");
+        cntBuildFailures = timer.registerCounter("Lod.BuildFailures");
+        cntMaterialChecks = timer.registerCounter("Lod.MaterialChecks");
+        cntMaterialTileScans = timer.registerCounter("Lod.MaterialTileScans");
+        cntMaterialDeferrals = timer.registerCounter("Lod.MaterialDeferrals");
+        cntWaterRecuts = timer.registerCounter("Lod.WaterRecuts");
+        cntClipColumnTests = timer.registerCounter("Lod.ClipColumnTests");
+        cntMeshesCreated = timer.registerCounter("Lod.MeshesCreated");
+        cntInstallBytes = timer.registerCounter("Lod.InstallBytes");
+        cntInstancesAdded = timer.registerCounter("Lod.InstancesAdded");
+        cntInstancesRemoved = timer.registerCounter("Lod.InstancesRemoved");
+        cntMeshesDestroyed = timer.registerCounter("Lod.MeshesDestroyed");
+        cntAtlasTilesCreated = timer.registerCounter("Lod.AtlasTilesCreated");
+        cntAtlasTilesUpdated = timer.registerCounter("Lod.AtlasTilesUpdated");
     }
 
     public boolean isEnabled() {
@@ -197,20 +259,27 @@ public final class LodTerrain {
      */
     public void update(RemixAPI api, double cameraX, double cameraZ, BlockTextureManager textures,
                        boolean active, ChunkManager terrain) {
+        nativeCalls.beginFrame();
         boolean present = DistantHorizonsMixinPlugin.active();
         boolean wanted = present && enabled && active && terrain != null;
         boolean handover = present && active != remixDraws;
         if (handover) remixDraws = active;
         if (wanted != capturing) {
             setCapturing(wanted);
-        } else if (handover) {
+        }
+        if (present) {
+            // Also advances delayed DH API setup and asynchronous renderer-override transitions.
             DistantHorizonsCompat.set(remixDraws, capturing);
+            updateAtlas(api);
         }
         boolean eventsPending = drainEvents(api);
         RemixMaterial water = textures != null ? textures.getWaterSurfaceMaterial() : null;
         // Also frees what finishes after a stop: a stop makes every build stale.
         installBuilds(api, water);
-        if (!capturing) return;
+        if (!capturing) {
+            recordCounters();
+            return;
+        }
 
         frame++;
         this.cameraX = cameraX;
@@ -220,9 +289,65 @@ public final class LodTerrain {
         startBuilds(water);
         settleBudget();
         retirement.drainFrame();
+        recordCounters();
+    }
+
+    private void recordCounters() {
         timer.count(cntAwaited, awaited.size());
         timer.count(cntLingering, lingering.size());
         timer.count(cntHeld, held.size());
+        timer.count(cntBuildQueue, buildQueue.size());
+        timer.count(cntBuildsInFlight, buildsInFlight);
+        timer.count(cntGeometryBytes, geometryBytes);
+        timer.count(cntMeshBytes, budget.installed());
+        timer.count(cntAtlasTiles, materials.tileCount());
+        timer.count(cntAtlasBytes, materials.textureBytes());
+        timer.count(cntInstalledSurfaces, installedSurfaces);
+        timer.count(cntRetireQueue, retirement.pendingRetirements());
+        timer.count(cntRetireBytes, retirement.pendingRetirementBytes());
+        timer.count(cntGeometryPublications, LodSection.drainGeometryPublications());
+        timer.count(cntGeometryCopyBytes, LodSection.drainGeometryCopyBytes());
+        timer.count(cntPendingGeometryReplaced, LodSection.drainPendingGeometryReplaced());
+        timer.count(cntBuildRequests, buildRequests);
+        timer.count(cntBuildStarts, buildStarts);
+        timer.count(cntBuildCompletes, buildCompletes);
+        timer.count(cntBuildDiscards, buildDiscards);
+        timer.count(cntBuildFailures, buildFailures);
+        timer.count(cntMaterialChecks, materialChecks);
+        timer.count(cntMaterialTileScans, materialTileScans);
+        timer.count(cntMaterialDeferrals, materialDeferrals);
+        timer.count(cntWaterRecuts, waterRecuts);
+        timer.count(cntClipColumnTests, clipColumnTests);
+        timer.count(cntMeshesCreated, nativeCalls.pagesInstalled());
+        timer.count(cntInstallBytes, nativeCalls.installBytes());
+        timer.count(cntInstancesAdded, nativeCalls.instancesAdded());
+        timer.count(cntInstancesRemoved, nativeCalls.instancesRemoved());
+        timer.count(cntMeshesDestroyed, nativeCalls.meshesDestroyed());
+        timer.count(cntAtlasTilesCreated, materials.drainCreatedTiles());
+        timer.count(cntAtlasTilesUpdated, materials.drainUpdatedTiles());
+
+        buildRequests = 0;
+        buildStarts = 0;
+        buildCompletes = 0;
+        buildDiscards = 0;
+        buildFailures = 0;
+        materialChecks = 0;
+        materialTileScans = 0;
+        materialDeferrals = 0;
+        waterRecuts = 0;
+        clipColumnTests = 0;
+    }
+
+    /** Render thread. Publishes DH's changed 16x16 ratio tiles without rebuilding live meshes. */
+    private void updateAtlas(RemixAPI api) {
+        DistantHorizonsCompat.AtlasSnapshot snapshot =
+                DistantHorizonsCompat.atlasSnapshotAfter(materials.generation());
+        if (snapshot == null) return;
+        try {
+            materials.apply(api, snapshot);
+        } catch (RuntimeException failure) {
+            LOGGER.error("Failed to publish the Distant Horizons block texture atlas", failure);
+        }
     }
 
     /**
@@ -249,6 +374,7 @@ public final class LodTerrain {
             setSwap(section, LodSwap.AWAITED);
         }
         retirement.clear();
+        materials.destroy();
     }
 
     /** Drops everything when the world goes; the next world's sections arrive afresh. */
@@ -259,8 +385,7 @@ public final class LodTerrain {
     public void destroy() {
         reset();
         builder.shutdownNow();
-        if (groundMaterial != null && !groundMaterial.isDeleted()) groundMaterial.destroy();
-        groundMaterial = null;
+        materials.destroy();
     }
 
     private void setCapturing(boolean on) {
@@ -316,6 +441,7 @@ public final class LodTerrain {
             if (geometry != null) {
                 releaseGeometry(section);
                 section.geometry = geometry;
+                geometryBytes += geometry.bytes();
                 if (section.liveIndex < 0) {
                     section.liveIndex = live.size();
                     live.add(section);
@@ -568,6 +694,7 @@ public final class LodTerrain {
      * beneath can wait: Minecraft's covers it.
      */
     private void recutWater(LodSection section, long signature, RemixAPI api, RemixMaterial water) {
+        waterRecuts++;
         section.waterSignature = signature;
         if (section.waterInstance == null || section.geometry == null || water == null) return;
         RemixMesh mesh = LodMeshBuilder.buildWater(section.geometry, clip, section.minX, section.minZ, water);
@@ -582,7 +709,9 @@ public final class LodTerrain {
         if (instance == null) return;
         section.waterInstance = instance;
         section.waterBytes = bytes;
+        section.waterSurfaces = mesh.surfaceCount();
         section.installedBytes += bytes;
+        installedSurfaces += section.waterSurfaces;
         section.shown = visible;
         budget.added(bytes);
     }
@@ -597,7 +726,9 @@ public final class LodTerrain {
         retirement.retire(section.waterInstance);
         budget.removed(section.waterBytes);
         section.installedBytes -= section.waterBytes;
+        installedSurfaces -= section.waterSurfaces;
         section.waterBytes = 0;
+        section.waterSurfaces = 0;
         section.waterInstance = null;
         if (section.instance == null) section.shown = false;
     }
@@ -614,6 +745,7 @@ public final class LodTerrain {
      * world edited without updating it keeps a surface far above its blocks.
      */
     private boolean isColumnDrawn(int cx, int cz) {
+        clipColumnTests++;
         if (clipLevel == null || !clipTerrain.isColumnPublished(cx, cz)) return false;
         LevelChunk chunk = clipLevel.getChunkSource().getChunk(cx, cz, false);
         if (chunk == null) return false;
@@ -645,6 +777,7 @@ public final class LodTerrain {
     }
 
     private void requestBuild(LodSection section, boolean first) {
+        buildRequests++;
         section.serial++;
         if (section.inBuildQueue) {
             if (!first || !buildQueue.remove(section)) return;
@@ -777,13 +910,23 @@ public final class LodTerrain {
 
     private void startBuilds(RemixMaterial water) {
         if (buildQueue.isEmpty() || buildsInFlight >= MAX_BUILDS_IN_FLIGHT) return;
-        RemixMaterial ground = groundMaterial();
-        if (ground == null) return;
+        if (!materials.ready()) return;
 
-        while (buildsInFlight < MAX_BUILDS_IN_FLIGHT && !buildQueue.isEmpty()) {
+        int candidates = buildQueue.size();
+        while (buildsInFlight < MAX_BUILDS_IN_FLIGHT && !buildQueue.isEmpty() && candidates-- > 0) {
             LodSection section = buildQueue.poll();
+            if (section.liveIndex < 0 || section.geometry == null || section.asleep) {
+                section.inBuildQueue = false;
+                continue;
+            }
+            materialChecks++;
+            materialTileScans += section.geometry.quadCount;
+            if (!section.geometry.materialsReady(materials)) {
+                materialDeferrals++;
+                buildQueue.add(section);
+                continue;
+            }
             section.inBuildQueue = false;
-            if (section.liveIndex < 0 || section.geometry == null || section.asleep) continue;
             if (!budget.draws(distance(section))) {
                 starve(section);
                 continue;
@@ -796,12 +939,13 @@ public final class LodTerrain {
             int buildEpoch = epoch;
             long signature = buildClip.signature(section.minX, section.minZ, section.width);
             buildsInFlight++;
+            buildStarts++;
             builder.execute(() -> {
                 LodMeshBuilder.Meshes meshes = LodMeshBuilder.Meshes.NONE;
                 Throwable failure = null;
                 try {
                     meshes = LodMeshBuilder.build(geometry, buildClip, section.minX, section.minZ,
-                            ground, water);
+                            materials, water);
                 } catch (Throwable t) {
                     failure = t;
                 } finally {
@@ -817,8 +961,10 @@ public final class LodTerrain {
         BuildResult result;
         while ((result = completed.poll()) != null) {
             buildsInFlight--;
+            buildCompletes++;
             LodSection section = result.section();
             if (result.failure() != null) {
+                buildFailures++;
                 LOGGER.error("LOD mesh build failed at {}, {}", section.minX, section.minZ, result.failure());
                 continue;
             }
@@ -827,6 +973,7 @@ public final class LodTerrain {
             // chunks that kept loading never finished. One for a section since gone to sleep
             // is dropped: it is built again when the mod shows it.
             if (result.epoch() != epoch || section.liveIndex < 0 || section.asleep) {
+                buildDiscards++;
                 result.meshes().disposeData();
                 continue;
             }
@@ -835,6 +982,7 @@ public final class LodTerrain {
             // over that terrain for good.
             long current = clip.signature(section.minX, section.minZ, section.width);
             if (result.signature() != current && clip.covers(section.minX, section.minZ, section.width)) {
+                buildDiscards++;
                 result.meshes().disposeData();
                 giveWayToTerrain(section, current);
                 continue;
@@ -887,7 +1035,9 @@ public final class LodTerrain {
             RemixInstance instance = place(section, ground, visible, api);
             if (instance != null) {
                 section.instance = instance;
+                section.groundSurfaces = ground.surfaceCount();
                 section.installedBytes += groundBytes;
+                installedSurfaces += section.groundSurfaces;
                 section.shown = visible;
                 budget.added(groundBytes);
             }
@@ -900,6 +1050,7 @@ public final class LodTerrain {
         RemixInstance instance = null;
         try {
             RemixMeshStore.get().create(mesh);
+            nativeCalls.pageCreated(mesh);
             Transform transform = Transform.identity();
             transform.setTranslation(section.minX, section.minY, section.minZ);
             instance = new RemixInstance(mesh)
@@ -908,6 +1059,7 @@ public final class LodTerrain {
                     .setBlendExt(BLEND)
                     .setDoubleSided(true);
             RemixInstanceStore.get().create(instance);
+            nativeCalls.instanceAdded();
             instance.drawFast(api);
             return instance;
         } catch (RuntimeException e) {
@@ -934,42 +1086,22 @@ public final class LodTerrain {
         if (section.instance != null) retirement.retire(section.instance);
         if (section.waterInstance != null) retirement.retire(section.waterInstance);
         budget.removed(section.installedBytes);
+        installedSurfaces -= section.groundSurfaces + section.waterSurfaces;
         section.instance = null;
         section.waterInstance = null;
         section.installedBytes = 0;
         section.waterBytes = 0;
+        section.groundSurfaces = 0;
+        section.waterSurfaces = 0;
         section.shown = false;
     }
 
-    private static void releaseGeometry(LodSection section) {
+    private void releaseGeometry(LodSection section) {
         if (section.geometry != null) {
+            geometryBytes -= section.geometry.bytes();
             section.geometry.release();
             section.geometry = null;
         }
     }
 
-    /** One white texel, so the vertex colour the LOD mod baked is the whole albedo. */
-    private RemixMaterial groundMaterial() {
-        if (groundMaterial != null && !groundMaterial.isDeleted()) return groundMaterial;
-        ByteBuffer pixel = DirectBufferPool.acquire(4);
-        pixel.put(0, (byte) -1).put(1, (byte) -1).put(2, (byte) -1).put(3, (byte) -1).limit(4);
-        try {
-            RemixTexture texture = RemixTextureStore.get().create(new RemixTexture(
-                    1, 1, TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR, pixel));
-            MaterialInfo info = MaterialInfo.builder()
-                    .albedoTexture(texture.getHandle())
-                    .filterMode(0)
-                    .opaqueExt(MaterialInfoOpaqueEXT.builder()
-                            .albedoConstant(1f, 1f, 1f)
-                            .roughnessConstant(0.9f)
-                            .metallicConstant(0f)
-                            .build())
-                    .build();
-            groundMaterial = RemixMaterialStore.get().create(new RemixMaterial(info, List.of(texture), null));
-        } catch (RuntimeException e) {
-            LOGGER.error("Failed to create the LOD terrain material", e);
-            groundMaterial = null;
-        }
-        return groundMaterial;
-    }
 }

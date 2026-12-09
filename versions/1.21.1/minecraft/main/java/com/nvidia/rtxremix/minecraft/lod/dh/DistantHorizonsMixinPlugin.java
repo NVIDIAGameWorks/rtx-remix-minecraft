@@ -37,8 +37,10 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
     private static final String RENDER_SECTION = "com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection";
     private static final String BUFFER_CONTAINER =
             "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer";
-    private static final String QUAD_BUILDER =
-            "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuadBuilder";
+    private static final String TERRAIN_VERTEX_FORMAT =
+            "com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat";
+    private static final String VERTEX_BUFFER_WRAPPER =
+            "com/seibel/distanthorizons/api/interfaces/render/renderDef/objects/IDhApiVertexBufferWrapper";
     /**
      * The client wrapper as Fabric and as NeoForge load it. Distant Horizons' merged JAR holds
      * both; a JAR built for one loader holds one.
@@ -49,6 +51,7 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
     private static final String SECTION_POS = "com.seibel.distanthorizons.core.pos.DhSectionPos";
     private static final String FUTURE = "Ljava/util/concurrent/CompletableFuture;";
     private static final String LIST = "Ljava/util/ArrayList;";
+    private static final String FORMAT = "L" + TERRAIN_VERTEX_FORMAT.replace('.', '/') + ";";
 
     private static volatile boolean active;
     /** Client wrappers this Distant Horizons does not have, which no mixin is applied to. */
@@ -96,19 +99,27 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
     /** Every member the capture relies on that this Distant Horizons lacks; empty when all are there. */
     private static List<String> missingMembers() {
         List<String> missing = new ArrayList<>();
+        ClassNode modInfo = classNode(MOD_INFO, missing);
+        if (modInfo != null) {
+            requireConstant(modInfo, "API_MAJOR_VERSION", 7, missing);
+            requireConstantAtLeast(modInfo, "API_MINOR_VERSION", 3, missing);
+        }
         ClassNode section = classNode(RENDER_SECTION, missing);
         if (section != null) {
             requireField(section, "pos", "J", missing);
             requireField(section, "renderingEnabled", "Z", missing);
             requireField(section, "clientLevelWrapper", null, missing);
             requireMethod(section, "<init>", null, missing);
-            requireMethod(section, "uploadToGpuAsync", "(" + FUTURE + LIST + LIST + ")" + FUTURE, missing);
+            requireMethod(section, "uploadToGpuAsync",
+                    "(" + FUTURE + LIST + LIST + LIST + FORMAT + ")" + FUTURE, missing);
             requireMethod(section, "setRenderingEnabled", "(Z)V", missing);
             requireMethod(section, "close", "()V", missing);
         }
         ClassNode container = classNode(BUFFER_CONTAINER, missing);
         if (container != null) {
-            requireMethod(container, "uploadBuffersAsync", null, missing);
+            requireMethod(container, "uploadBuffersAsync",
+                    "(" + FUTURE + "[L" + VERTEX_BUFFER_WRAPPER + ";" + LIST + LIST + "I)" + FUTURE,
+                    missing);
         }
         for (String name : CLIENT_WRAPPERS) {
             ClassNode wrapper = classNode(name, null);
@@ -125,13 +136,11 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
             requireMethod(sectionPos, "getMinCornerBlockZ", "(J)I", missing);
             requireMethod(sectionPos, "getBlockWidth", "(J)I", missing);
         }
-        ClassNode quadBuilder = classNode(QUAD_BUILDER, missing);
-        if (quadBuilder != null) {
-            // LodMeshBuilder reads Distant Horizons' vertex layout directly.
-            FieldNode bytes = field(quadBuilder, "BYTES_PER_VERTEX");
-            if (bytes == null || !Integer.valueOf(16).equals(bytes.value)) {
-                missing.add(QUAD_BUILDER + ".BYTES_PER_VERTEX == 16");
-            }
+        ClassNode format = classNode(TERRAIN_VERTEX_FORMAT, missing);
+        if (format != null) {
+            requireField(format, "POS_META_COLOR_MATERIAL_NORMAL_TEXTURE", FORMAT, missing);
+            requireField(format, "POS_META_COLOR_MATERIAL_NORMAL_TEXTURE_OFFSET", FORMAT, missing);
+            requireField(format, "bytesPerVertex", "I", missing);
         }
         return missing;
     }
@@ -165,6 +174,20 @@ public final class DistantHorizonsMixinPlugin implements IMixinConfigPlugin {
             if (method.name.equals(name) && (desc == null || method.desc.equals(desc))) return;
         }
         missing.add(owner.name + "." + name + (desc != null ? desc : ""));
+    }
+
+    private static void requireConstant(ClassNode owner, String name, int value, List<String> missing) {
+        FieldNode field = field(owner, name);
+        if (field == null || !Integer.valueOf(value).equals(field.value)) {
+            missing.add(owner.name + "." + name + " == " + value);
+        }
+    }
+
+    private static void requireConstantAtLeast(ClassNode owner, String name, int value, List<String> missing) {
+        FieldNode field = field(owner, name);
+        if (field == null || !(field.value instanceof Integer found) || found < value) {
+            missing.add(owner.name + "." + name + " >= " + value);
+        }
     }
 
     @Override

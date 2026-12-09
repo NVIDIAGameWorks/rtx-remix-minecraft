@@ -10,6 +10,8 @@ from pathlib import Path
 
 import jsonschema
 
+from rtx_tools.profiler import generate_profile_data
+
 HERE = Path(__file__).parent
 MODULE = "rtx_tools.profiler.generate_profile_data"
 SCHEMA = files("rtx_tools.profiler").joinpath("profile-schema.json")
@@ -141,6 +143,40 @@ def test_jfr_block_empty_when_no_jfr(tmp_path):
     assert doc["jfr"]["allocations"] == []
     assert doc["jfr"]["phases"] == []
     assert doc["jfr"]["gc"]["events"] == []
+
+
+def test_throwables_do_not_attribute_other_threads_to_last_event(monkeypatch):
+    events = [
+        {
+            "values": {"thrownClass": {"name": "java.lang.NoSuchMethodError"}},
+            "thread": "main",
+        },
+        {
+            "values": {"thrownClass": {"name": "java.lang.NoSuchMethodError"}},
+            "thread": "DH-World Gen Thread[5]",
+        },
+    ]
+    monkeypatch.setattr(
+        generate_profile_data,
+        "_windowed_events",
+        lambda _path, event_types, _window: (
+            events if event_types == [generate_profile_data.JAVA_ERROR_THROW_EVENT] else []
+        ),
+    )
+    monkeypatch.setattr(
+        generate_profile_data,
+        "stack_frames",
+        lambda _event, simple=False: ["java.lang.Error.<init>:68"],
+    )
+    monkeypatch.setattr(generate_profile_data, "thread_name", lambda event: event["thread"])
+
+    throwables = generate_profile_data.build_throwables(Path("unused.jfr"), object())
+
+    assert throwables["errorCount"] == 2
+    assert {(row["thread"], row["count"]) for row in throwables["top"]} == {
+        ("main", 1),
+        ("DH-World Gen Thread[5]", 1),
+    }
 
 
 def test_missing_tracy_yields_empty_block(tmp_path):

@@ -18,24 +18,66 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class LodGeometry {
 
+    enum Lane {
+        OPAQUE,
+        WITHOUT_SSAO,
+        TRANSPARENT
+    }
+
     final ByteBuffer data;
+    final int vertexBytes;
+    final int quadBytes;
     final int quadCount;
+    private final int opaqueEnd;
+    private final int withoutSsaoEnd;
     private final AtomicInteger refs = new AtomicInteger(1);
     private volatile int[] waterQuads;
+    private volatile short[] materialTileIds;
 
-    private LodGeometry(ByteBuffer data, int quadCount) {
+    private LodGeometry(ByteBuffer data, int vertexBytes, int opaqueEnd,
+                        int withoutSsaoEnd, int quadCount) {
         this.data = data;
+        this.vertexBytes = vertexBytes;
+        this.quadBytes = vertexBytes * 4;
+        this.opaqueEnd = opaqueEnd;
+        this.withoutSsaoEnd = withoutSsaoEnd;
         this.quadCount = quadCount;
     }
 
     /** Copies the buffers' remaining bytes; the caller keeps ownership of them. */
     static LodGeometry copyOf(List<ByteBuffer> opaque, List<ByteBuffer> transparent) {
-        int bytes = remaining(opaque) + remaining(transparent);
+        return copyOf(opaque, List.of(), transparent, LodMeshBuilder.DH_VERTEX_BYTES);
+    }
+
+    /** Copies every DH terrain lane in draw order; the caller keeps ownership of them. */
+    static LodGeometry copyOf(List<ByteBuffer> opaque, List<ByteBuffer> withoutSsao,
+                              List<ByteBuffer> transparent, int vertexBytes) {
+        if (vertexBytes != 16 && vertexBytes != 24) {
+            throw new IllegalArgumentException("Unsupported DH terrain vertex size: " + vertexBytes);
+        }
+        int quadBytes = vertexBytes * 4;
+        int opaqueBytes = remaining(opaque, quadBytes);
+        int withoutSsaoBytes = remaining(withoutSsao, quadBytes);
+        int transparentBytes = remaining(transparent, quadBytes);
+        int bytes = opaqueBytes + withoutSsaoBytes + transparentBytes;
         ByteBuffer data = DirectBufferPool.acquire(Math.max(bytes, 1));
-        put(data, opaque);
-        put(data, transparent);
+        put(data, opaque, quadBytes);
+        put(data, withoutSsao, quadBytes);
+        put(data, transparent, quadBytes);
         data.flip();
-        return new LodGeometry(data, bytes / LodMeshBuilder.DH_QUAD_BYTES);
+        int opaqueEnd = opaqueBytes / quadBytes;
+        int withoutSsaoEnd = opaqueEnd + withoutSsaoBytes / quadBytes;
+        return new LodGeometry(data, vertexBytes, opaqueEnd, withoutSsaoEnd, bytes / quadBytes);
+    }
+
+    Lane lane(int quad) {
+        if (quad < opaqueEnd) return Lane.OPAQUE;
+        if (quad < withoutSsaoEnd) return Lane.WITHOUT_SSAO;
+        return Lane.TRANSPARENT;
+    }
+
+    long bytes() {
+        return data.remaining();
     }
 
     /**
@@ -57,8 +99,24 @@ final class LodGeometry {
         return quads;
     }
 
+    /** Whether every tile this geometry references has a render-thread-created material. */
+    boolean materialsReady(LodMaterialResolver materials) {
+        short[] tileIds = materialTileIds;
+        if (tileIds == null) {
+            tileIds = new short[quadCount];
+            for (int quad = 0; quad < quadCount; quad++) {
+                tileIds[quad] = data.getShort(quad * quadBytes + 14);
+            }
+            materialTileIds = tileIds;
+        }
+        for (short tileId : tileIds) {
+            if (!materials.hasMaterial(tileId & 0xFFFF)) return false;
+        }
+        return true;
+    }
+
     private boolean isWater(int quad) {
-        return data.get(quad * LodMeshBuilder.DH_QUAD_BYTES + LodMeshBuilder.MATERIAL_OFFSET)
+        return data.get(quad * quadBytes + LodMeshBuilder.MATERIAL_OFFSET)
                 == LodMeshBuilder.WATER_MATERIAL;
     }
 
@@ -75,20 +133,20 @@ final class LodGeometry {
         }
     }
 
-    private static int remaining(List<ByteBuffer> buffers) {
+    private static int remaining(List<ByteBuffer> buffers, int quadBytes) {
         int bytes = 0;
         for (ByteBuffer buffer : buffers) {
             // Whole quads only: a torn tail would shift every later vertex.
-            bytes += buffer.remaining() - buffer.remaining() % LodMeshBuilder.DH_QUAD_BYTES;
+            bytes += buffer.remaining() - buffer.remaining() % quadBytes;
         }
         return bytes;
     }
 
-    private static void put(ByteBuffer data, List<ByteBuffer> buffers) {
+    private static void put(ByteBuffer data, List<ByteBuffer> buffers, int quadBytes) {
         for (ByteBuffer buffer : buffers) {
             ByteBuffer source = buffer.duplicate();
             source.limit(source.position()
-                    + source.remaining() - source.remaining() % LodMeshBuilder.DH_QUAD_BYTES);
+                    + source.remaining() - source.remaining() % quadBytes);
             data.put(source);
         }
     }

@@ -155,6 +155,125 @@ class LodMeshBuilderTest {
         assertSame(clip, clip.with(new int[] {-1, 9}, new int[] {0, 0}, 2), "nothing new, nothing made");
     }
 
+    @Test
+    void detailedModelVerticesKeepOffsetsUvsNormalsAndPerVertexColors() {
+        ByteBuffer dh = quads24(1);
+        detailedVertex(dh, -1, 4, 2, 128, 64, 0, 0x10203040, STONE, UP, 0, 255, 128, 255);
+        detailedVertex(dh, 0, 4, 2, 0, 64, 0, 0x50607080, STONE, UP, 255, 255, 128, 255);
+        detailedVertex(dh, 0, 5, 2, 0, 0, 0, 0x90A0B0C0, STONE, UP, 255, 0, 128, 255);
+        detailedVertex(dh, -1, 5, 2, 128, 0, 0, 0xD0E0F000, STONE, UP, 0, 0, 128, 255);
+        dh.flip();
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of(), List.of(), 24);
+        try {
+            LodMeshBuilder.convert(geometry, LodMeshBuilder.Clip.NONE, 0, 0, ground, water);
+        } finally {
+            geometry.release();
+        }
+
+        assertEquals(-0.5f, ground.vertices.getFloat(0));
+        assertEquals(4.25f - LodMeshBuilder.SINK, ground.vertices.getFloat(4));
+        assertEquals(0f, ground.vertices.getFloat(24));
+        assertEquals(1f, ground.vertices.getFloat(28));
+        assertEquals(0x10203040, ground.vertices.getInt(32));
+        assertTrue(ground.vertices.getFloat(16) > 0.99f, "octahedral normal points up");
+    }
+
+    @Test
+    void explicitUvCutoutWithoutPackedModelNormalKeepsItsFaceNormal() {
+        ByteBuffer dh = quads24(1);
+        detailedVertex(dh, 0, 4, 0, 0, 0, 0, 0xFFFFFFFF, STONE, UP, 0, 0, 0, 0);
+        detailedVertex(dh, 1, 4, 0, 0, 0, 0, 0xFFFFFFFF, STONE, UP, 255, 0, 0, 0);
+        detailedVertex(dh, 1, 4, 1, 0, 0, 0, 0xFFFFFFFF, STONE, UP, 255, 255, 0, 0);
+        detailedVertex(dh, 0, 4, 1, 0, 0, 0, 0xFFFFFFFF, STONE, UP, 0, 255, 0, 0);
+        dh.flip();
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of(), List.of(), 24);
+        try {
+            LodMeshBuilder.convert(geometry, LodMeshBuilder.Clip.NONE, 0, 0, ground, water);
+        } finally {
+            geometry.release();
+        }
+
+        assertEquals(0f, ground.vertices.getFloat(12));
+        assertEquals(1f, ground.vertices.getFloat(16));
+        assertEquals(0f, ground.vertices.getFloat(20));
+    }
+
+    @Test
+    void loweredDetailedWaterDoesNotReceiveTheLegacyStillWaterSink() {
+        ByteBuffer dh = quads24(1);
+        detailedBoxVertex(dh, 0, 62, 0, 0, 224, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        detailedBoxVertex(dh, 1, 62, 0, 0, 224, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        detailedBoxVertex(dh, 1, 62, 1, 0, 224, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        detailedBoxVertex(dh, 0, 62, 1, 0, 224, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        dh.flip();
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of(), List.of(), 24);
+        try {
+            LodMeshBuilder.convert(geometry, LodMeshBuilder.Clip.NONE, 0, 0, ground, water);
+        } finally {
+            geometry.release();
+        }
+
+        assertEquals(62f + 224f / 256f - LodMeshBuilder.SINK, water.vertices.getFloat(4));
+    }
+
+    @Test
+    void slopedDetailedWaterIsClippedAndInterpolatedAtChunkBoundaries() {
+        ByteBuffer dh = quads24(1);
+        detailedBoxVertex(dh, 0, 62, 0, 0, 128, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        detailedBoxVertex(dh, 32, 62, 0, 0, 224, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        detailedBoxVertex(dh, 32, 62, 16, 0, 224, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        detailedBoxVertex(dh, 0, 62, 16, 0, 128, 0, 0xFF2040C0, LodMeshBuilder.WATER_MATERIAL, UP);
+        dh.flip();
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of(), List.of(), 24);
+        try {
+            LodMeshBuilder.convert(geometry, LodMeshBuilder.Clip.disk(0, 0, 0), 0, 0, ground, water);
+        } finally {
+            geometry.release();
+        }
+
+        assertEquals(1, water.quads);
+        assertEquals(16f, minLocal(water, 0));
+        assertEquals(32f, maxLocal(water, 0));
+        assertEquals(62f + 176f / 256f - LodMeshBuilder.SINK, water.vertices.getFloat(4));
+    }
+
+    @Test
+    void geometryKeepsAllThreeDhRenderLanes() {
+        ByteBuffer opaque = quads(1);
+        ByteBuffer withoutSsao = quads(1);
+        ByteBuffer transparent = quads(1);
+        top(opaque, 0, 1, 1, 0, 1, STONE, 1, 2, 3);
+        top(withoutSsao, 0, 1, 2, 0, 1, STONE, 4, 5, 6);
+        top(transparent, 0, 1, 3, 0, 1, STONE, 7, 8, 9);
+        opaque.flip();
+        withoutSsao.flip();
+        transparent.flip();
+
+        LodGeometry geometry = LodGeometry.copyOf(
+                List.of(opaque), List.of(withoutSsao), List.of(transparent), 16);
+        try {
+            assertEquals(LodGeometry.Lane.OPAQUE, geometry.lane(0));
+            assertEquals(LodGeometry.Lane.WITHOUT_SSAO, geometry.lane(1));
+            assertEquals(LodGeometry.Lane.TRANSPARENT, geometry.lane(2));
+        } finally {
+            geometry.release();
+        }
+    }
+
+    @Test
+    void indicesFollowTheDeclaredFaceNormal() {
+        ByteBuffer dh = quads(1);
+        vertex(dh, 0, 0, 0, 1, 1, 1, STONE, NORTH);
+        vertex(dh, 0, 1, 0, 1, 1, 1, STONE, NORTH);
+        vertex(dh, 1, 1, 0, 1, 1, 1, STONE, NORTH);
+        vertex(dh, 1, 0, 0, 1, 1, 1, STONE, NORTH);
+        convert(dh, LodMeshBuilder.Clip.NONE, 0, 0);
+
+        assertEquals(0, ground.indices.getInt(0));
+        assertEquals(2, ground.indices.getInt(4));
+        assertEquals(1, ground.indices.getInt(8));
+    }
+
     private void convert(ByteBuffer dh, LodMeshBuilder.Clip clip, int originX, int originZ) {
         dh.flip();
         LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of());
@@ -167,6 +286,36 @@ class LodMeshBuilderTest {
 
     private static ByteBuffer quads(int count) {
         return ByteBuffer.allocate(count * LodMeshBuilder.DH_QUAD_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static ByteBuffer quads24(int count) {
+        return ByteBuffer.allocate(count * 4 * 24).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static void detailedVertex(ByteBuffer dh, int x, int y, int z,
+                                       int subX, int subY, int subZ, int rgba,
+                                       int material, int face, int u, int v,
+                                       int normalX, int normalY) {
+        detailedVertex(dh, x, y, z, subX, subY, subZ, rgba,
+                material, face, u, v, normalX, normalY, 1);
+    }
+
+    private static void detailedBoxVertex(ByteBuffer dh, int x, int y, int z,
+                                          int subX, int subY, int subZ, int rgba,
+                                          int material, int face) {
+        detailedVertex(dh, x, y, z, subX, subY, subZ, rgba,
+                material, face, 0, 0, 0, 0, 0);
+    }
+
+    private static void detailedVertex(ByteBuffer dh, int x, int y, int z,
+                                       int subX, int subY, int subZ, int rgba,
+                                       int material, int face, int u, int v,
+                                       int normalX, int normalY, int flags) {
+        dh.putShort((short) x).putShort((short) y).putShort((short) z).putShort((short) 0xF0);
+        dh.put((byte) (rgba >>> 16)).put((byte) (rgba >>> 8)).put((byte) rgba).put((byte) (rgba >>> 24));
+        dh.put((byte) material).put((byte) face).putShort((short) 1);
+        dh.put((byte) subX).put((byte) subY).put((byte) subZ).put((byte) flags);
+        dh.put((byte) u).put((byte) v).put((byte) normalX).put((byte) normalY);
     }
 
     private static void top(ByteBuffer dh, int x0, int x1, int y, int z0, int z1,

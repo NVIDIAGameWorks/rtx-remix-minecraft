@@ -2200,13 +2200,20 @@ def tracy_tools(dll: Path, required: bool = True) -> dict | None:
             raise RuntimeError(f"Benchmark requires Tracy-enabled SDK, but no Tracy symbols were found in {dll}")
         return None
     tracy.fetch_tools()
+    bridge_updater, current_updater, current_exporter = tracy.fetch_analysis_tools()
     capture = util.TOOLS_DIR / "tracy-tools" / "capture" / "capture.exe"
     csvexport = util.TOOLS_DIR / "tracy-tools" / "csvexport" / "csvexport.exe"
     if not capture.exists() or not csvexport.exists():
         if required:
             raise RuntimeError("Tracy tools were not fetched correctly")
         return None
-    return {"capture": capture, "csvexport": csvexport}
+    return {
+        "capture": capture,
+        "csvexport": csvexport,
+        "bridgeUpdater": bridge_updater,
+        "currentUpdater": current_updater,
+        "currentCsvexport": current_exporter,
+    }
 
 
 def copytree_replace(src: Path, dst: Path) -> None:
@@ -4292,6 +4299,69 @@ def export_tracy_csv(tools: dict | None, tracy_file: Path, csv_file: Path) -> No
         err.unlink(missing_ok=True)
 
 
+def export_tracy_gpu_csv(tools: dict | None, tracy_file: Path, output_dir: Path) -> None:
+    if not tools or not tracy_file.exists() or "currentCsvexport" not in tools:
+        return
+    converted_09 = output_dir / "profile-0.9.tmp.tracy"
+    converted_current = output_dir / "profile-current.tmp.tracy"
+    gpu_csv = output_dir / "gpu-zones.csv"
+    markers_csv = output_dir / "recording-markers.csv"
+    error_log = output_dir / "tracy-analysis.err.tmp"
+    for path in (converted_09, converted_current, gpu_csv, markers_csv, error_log):
+        path.unlink(missing_ok=True)
+    try:
+        with error_log.open("w", encoding="utf-8", errors="replace") as errors:
+            first = subprocess.run(
+                [str(tools["bridgeUpdater"]), str(tracy_file), str(converted_09)],
+                stdout=errors,
+                stderr=errors,
+                cwd=str(util.PROJECT_DIR),
+            )
+            if first.returncode != 0 or not converted_09.exists():
+                print(f"WARNING: Tracy v0.9 trace upgrade failed for {tracy_file}")
+                return
+            second = subprocess.run(
+                [str(tools["currentUpdater"]), str(converted_09), str(converted_current)],
+                stdout=errors,
+                stderr=errors,
+                cwd=str(util.PROJECT_DIR),
+            )
+            if second.returncode != 0 or not converted_current.exists():
+                print(f"WARNING: Tracy trace upgrade failed for {tracy_file}")
+                return
+            with gpu_csv.open("w", encoding="utf-8", errors="replace") as gpu_output:
+                gpu_export = subprocess.run(
+                    [str(tools["currentCsvexport"]), "-g", str(converted_current)],
+                    stdout=gpu_output,
+                    stderr=errors,
+                    cwd=str(util.PROJECT_DIR),
+                )
+            with markers_csv.open("w", encoding="utf-8", errors="replace") as marker_output:
+                marker_export = subprocess.run(
+                    [
+                        str(tools["currentCsvexport"]),
+                        "-u",
+                        "-f",
+                        "benchmark.recording",
+                        str(converted_current),
+                    ],
+                    stdout=marker_output,
+                    stderr=errors,
+                    cwd=str(util.PROJECT_DIR),
+                )
+        if gpu_export.returncode != 0 or not gpu_csv.exists() or gpu_csv.stat().st_size == 0:
+            gpu_csv.unlink(missing_ok=True)
+            print(f"WARNING: Tracy GPU-zone export failed for {tracy_file}")
+        if marker_export.returncode != 0 or not markers_csv.exists() or markers_csv.stat().st_size == 0:
+            markers_csv.unlink(missing_ok=True)
+            print(f"WARNING: Tracy recording-marker export failed for {tracy_file}")
+        if gpu_csv.exists() and markers_csv.exists():
+            error_log.unlink(missing_ok=True)
+    finally:
+        converted_09.unlink(missing_ok=True)
+        converted_current.unlink(missing_ok=True)
+
+
 def save_run_artifacts(result: dict, result_dir: Path, run_number: int, tools: dict | None) -> Path:
     per_run = result_dir / f"run_{run_number}"
     per_run.mkdir(parents=True, exist_ok=True)
@@ -4353,6 +4423,7 @@ def save_run_artifacts(result: dict, result_dir: Path, run_number: int, tools: d
         util.write_json(per_run / "failure.json", details)
 
     export_tracy_csv(tools, per_run / "profile.tracy", per_run / "profile.csv")
+    export_tracy_gpu_csv(tools, per_run / "profile.tracy", per_run)
     return per_run
 
 
@@ -4380,6 +4451,13 @@ def generate_profile_data(per_run: Path, run_number: int, *, tracy_required: boo
         args.append("--tracy-optional")
     if (per_run / "profile.csv").exists():
         args += ["--tracy-csv", str(per_run / "profile.csv")]
+    if (per_run / "gpu-zones.csv").exists() and (per_run / "recording-markers.csv").exists():
+        args += [
+            "--tracy-gpu-csv",
+            str(per_run / "gpu-zones.csv"),
+            "--tracy-window-csv",
+            str(per_run / "recording-markers.csv"),
+        ]
     util.run(args)
     print(f"Generated {per_run / 'profile-data.json'}")
 

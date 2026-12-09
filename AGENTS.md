@@ -256,12 +256,17 @@ Its public API has no access to LOD geometry, so `lod/dh/` mixes into its
 internals through a separate mixin config whose plugin,
 `DistantHorizonsMixinPlugin`, applies them only when Distant Horizons is loaded
 and every internal member they touch is present; otherwise Distant Horizons
-draws its own LODs. The API cancels its draws while Remix draws the world,
-captured or not, since they would land over the path traced frame, and its
-baked face shading while Remix draws them (`DistantHorizonsCompat`).
+draws its own LODs. While Remix draws the world, an API 7.3 renderer override
+keeps DH's selection and build pipeline alive without rasterizing, selects its
+24-byte terrain format, and mirrors its block-ratio atlas; events cancel the
+pass only until that headless renderer is installed. The API also disables
+baked face shading while Remix draws the LODs (`DistantHorizonsCompat`,
+`RemixDhRenderDefinition`).
 `LodSection` copies each section's vertex buffers as Distant Horizons uploads
-them, and `LodTerrain` builds each section Distant Horizons draws
-on low-priority threads as one retained instance, clipped to the chunk
+them, including opaque, transparent, and no-SSAO lanes. `LodTerrain` builds
+each section Distant Horizons draws on low-priority threads as one retained
+instance with per-tile textured surfaces, block models and cutouts, clipped to
+the chunk
 columns Minecraft's terrain draws up to its top non-empty section
 (`ChunkManager.publishedTopSectionY`), and installs it on the render thread
 under a frame budget and a mesh budget from video memory. When Distant
@@ -277,7 +282,9 @@ the ground waits for a builder thread when Minecraft's terrain draws one of its
 columns, and the water is cut to the clip on the render thread in that frame,
 from the columns `ChunkManager.publishedColumn` lists.
 While Remix draws the world, Distant Horizons' uploads complete without GPU
-buffers (`LodBufferContainerMixin`). `confs/view_distance_lod.conf` pushes the
+buffers (`LodBufferContainerMixin`). Ratio tiles use separate repeating box
+textures and clamped binary-alpha model textures, so DH's ratio alpha does not
+accidentally become surface transparency. `confs/view_distance_lod.conf` pushes the
 fade band out to the LOD radius, and the camera's far plane follows it. The mixin
 config is registered for Fabric and NeoForge, the loaders Distant Horizons has
 a 1.21.1 build for. Its one JAR for both holds the classes that differ between

@@ -19,7 +19,7 @@
         "dataVersion": 3955,
         "hostGraphicsBackend": "opengl",
         "compileOnlyMods": [
-          "maven.modrinth:distanthorizons:3.3.3-1.21.1"
+          "maven.modrinth:distanthorizons:3.4.0-1.21.1"
         ]
       },
       "loaders": {
@@ -46,7 +46,7 @@
           "prism": {
             "uid": "net.fabricmc.fabric-loader",
             "name": "Fabric Loader",
-            "version": "0.16.5"
+            "version": "0.16.9"
           },
           "gradlePlugin": {
             "id": "fabric-loom",
@@ -55,8 +55,8 @@
           },
           "loader": {
             "coordinate": "net.fabricmc:fabric-loader",
-            "version": "0.16.5",
-            "versionRange": ">=0.16.5"
+            "version": "0.16.9",
+            "versionRange": ">=0.16.9"
           },
           "api": {
             "coordinate": "net.fabricmc.fabric-api:fabric-api",
@@ -126,7 +126,7 @@
           "prism": {
             "uid": "net.neoforged",
             "name": "NeoForge",
-            "version": "21.1.265"
+            "version": "21.1.267"
           },
           "gradlePlugin": {
             "id": "net.neoforged.moddev",
@@ -135,8 +135,8 @@
           },
           "loader": {
             "coordinate": "net.neoforged:neoforge",
-            "version": "21.1.265",
-            "versionRange": "[21.1.265,)"
+            "version": "21.1.267",
+            "versionRange": "[21.1.267,)"
           },
           "metadataFile": "META-INF/neoforge.mods.toml",
           "archiveBaseName": "rtx-remix-renderer-neoforge",

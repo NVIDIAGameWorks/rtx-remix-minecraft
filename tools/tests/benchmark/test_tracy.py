@@ -83,6 +83,37 @@ def test_tools_cli_stages_binaries_without_runtime(tools_dir, monkeypatch):
     assert (tools_dir / "version.txt").read_text(encoding="utf-8") == tracy.TRACY_VERSION
 
 
+def test_analysis_tools_stage_two_step_upgrade_and_current_exporter(tools_dir, monkeypatch):
+    urls = []
+
+    def download(url):
+        urls.append(url)
+        payload = b"PK\x03\x04\x14\x00" if str(url).endswith(".zip") else b"7z\xbc\xaf\x27\x1c"
+        return io.BytesIO(payload + b"\0" * 1_000_000)
+
+    monkeypatch.setattr(tracy.urllib.request, "urlopen", download)
+    monkeypatch.setattr(tracy.shutil, "which", lambda name: "tar.exe" if name == "tar.exe" else None)
+
+    def extract(args, **kwargs):
+        archive = Path(args[2])
+        output = Path(args[4])
+        names = ("tracy-update.exe", "tracy-csvexport.exe") if archive.suffix == ".zip" else ("update.exe",)
+        for name in names:
+            (output / name).write_bytes(EXE_BYTES)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(tracy.util, "run", extract)
+    bridge_updater, current_updater, current_exporter = tracy.fetch_analysis_tools()
+
+    assert bridge_updater.read_bytes() == EXE_BYTES
+    assert current_updater.read_bytes() == EXE_BYTES
+    assert current_exporter.read_bytes() == EXE_BYTES
+    assert urls == [
+        "https://github.com/wolfpld/tracy/releases/download/v0.9.1/Tracy-0.9.1.7z",
+        "https://github.com/wolfpld/tracy/releases/download/v0.12.1/windows-0.12.1.zip",
+    ]
+
+
 @pytest.mark.parametrize("invalid", ["missing", "small", "bad_magic", "wrong_version", "missing_version"])
 @pytest.mark.parametrize("binary", [0, 1])
 def test_tools_refetch_invalid_installation(tools_dir, monkeypatch, invalid, binary):

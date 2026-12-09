@@ -108,6 +108,13 @@ keeps the frame tallies clock-free.
 With Distant Horizons installed, its LOD sections are copied as they are built,
 meshed on low-priority threads against the chunks Minecraft draws, and installed
 by the render thread under a frame budget and a budget of mesh data.
+The integration compiles against Distant Horizons 3.4.0 and accepts later
+API 7.3-compatible builds only while the exact worker-buffer methods it bridges
+remain present. It selects DH's detailed 24-byte terrain format so block models,
+cutouts, lowered fluids, texture-ratio tiles, transparency, and all three terrain
+lanes reach Remix. The declared Fabric and NeoForge loader pins match the
+versions DH 3.4.0 builds against. An incompatible DH build is left to render
+through DH normally.
 
 | Key | Effect | Owner |
 |---|---|---|

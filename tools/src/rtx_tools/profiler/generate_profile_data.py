@@ -426,7 +426,7 @@ def build_throwables(jfr_path, window):
         print(f"warn: could not read throwable events: {e}", file=sys.stderr)
         return {"exceptionCount": 0, "errorCount": 0, "top": []}
 
-    buckets: defaultdict[tuple[str, str, str], _ThrowableRow] = defaultdict(
+    buckets: defaultdict[tuple[str, str, str, str], _ThrowableRow] = defaultdict(
         lambda: {
             "type": "",
             "class": "",
@@ -448,12 +448,13 @@ def build_throwables(jfr_path, window):
             values = event.get("values", {})
             clazz = _class_name(values.get("thrownClass") or values.get("throwable") or values.get("exception"))
             top_frame = throwable_site(event)
-            key = (event_kind, clazz, top_frame)
+            event_thread = thread_name(event)
+            key = (event_kind, clazz, top_frame, event_thread)
             row = buckets[key]
             row["type"] = event_kind
             row["class"] = clazz
             row["topFrame"] = top_frame
-            row["thread"] = thread_name(event)
+            row["thread"] = event_thread
             row["count"] += 1
 
     add(exception_events, "exception")
@@ -660,7 +661,14 @@ def _record_frame_count(bench):
         return 0
 
 
-def build_tracy(tracy_path=None, tracy_csv=None, bench=None, expected=True):
+def build_tracy(
+    tracy_path=None,
+    tracy_csv=None,
+    bench=None,
+    expected=True,
+    tracy_gpu_csv=None,
+    tracy_window_csv=None,
+):
     record_frames = _record_frame_count(bench or {})
     tracy_path = tracy_path or tracy_csv
     if not expected and not (tracy_path and Path(tracy_path).exists()) and not (tracy_csv and Path(tracy_csv).exists()):
@@ -680,6 +688,8 @@ def build_tracy(tracy_path=None, tracy_csv=None, bench=None, expected=True):
     args = [str(tracy_csv), "--compact-json"]
     if record_frames:
         args += ["--record-frames", str(record_frames)]
+    if tracy_gpu_csv and Path(tracy_gpu_csv).exists() and tracy_window_csv and Path(tracy_window_csv).exists():
+        args += ["--gpu-csv", str(tracy_gpu_csv), "--window-events-csv", str(tracy_window_csv)]
     if d := _run_json_tool("tracy_analyze", *args):
         detected_frames = d.get("detectedFrames")
         frame_source = d.get("frameSource")
@@ -713,6 +723,8 @@ def main():
     p.add_argument("--jfr", help="Path to profile.jfr (optional)")
     p.add_argument("--tracy", help="Path to raw profile.tracy capture (optional)")
     p.add_argument("--tracy-csv", help="Path to Tracy CSV export (legacy/manual, optional)")
+    p.add_argument("--tracy-gpu-csv", help="Path to Tracy GPU-zone CSV export (optional)")
+    p.add_argument("--tracy-window-csv", help="Path to Tracy recording-marker event CSV (optional)")
     p.add_argument("--tracy-optional", action="store_true", help="do not mark missing Tracy artifacts as invalid")
     p.add_argument("--run", type=int, default=1)
     p.add_argument("--out", required=True, help="Output profile-data.json path")
@@ -729,7 +741,14 @@ def main():
         "meta": build_meta(bench, args.run),
         "frame": build_frame(bench),
         "jfr": build_jfr(args.jfr),
-        "tracy": build_tracy(args.tracy, args.tracy_csv, bench, expected=not args.tracy_optional),
+        "tracy": build_tracy(
+            args.tracy,
+            args.tracy_csv,
+            bench,
+            expected=not args.tracy_optional,
+            tracy_gpu_csv=args.tracy_gpu_csv,
+            tracy_window_csv=args.tracy_window_csv,
+        ),
     }
     if args.jfr and doc["jfr"].get("valid"):
         if d := _run_json_tool(

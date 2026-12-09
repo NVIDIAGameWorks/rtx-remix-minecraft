@@ -206,6 +206,43 @@ def summarize_event_csv(text, record_frames=0, frame_marker=""):
     }
 
 
+def summarize_gpu_csv(text, marker_text, record_frames=0):
+    """Summarize GPU events inside the benchmark recording marker window."""
+    window = choose_event_window(parse_event_csv(marker_text), record_frames)
+    if window is None:
+        raise ValueError("Tracy recording start/end markers were not found")
+
+    start_ns = window["startNs"]
+    end_ns = window["endNs"]
+    grouped = {}
+    reader = _dict_reader(text)
+    for row in reader:
+        try:
+            event_start_ns = int(row.get("Time from start of program") or 0)
+            duration_ns = int(row.get("GPU execution time") or 0)
+        except ValueError, TypeError:
+            continue
+        if not start_ns <= event_start_ns < end_ns:
+            continue
+        name = row.get("name") or "unknown"
+        grouped.setdefault(name, []).append(duration_ns)
+
+    zones = []
+    for name, values in grouped.items():
+        total_ns = sum(values)
+        zones.append(
+            {
+                "name": name,
+                "count": len(values),
+                "meanUs": round(total_ns / len(values) / 1000, 3),
+                "maxUs": round(max(values) / 1000, 3),
+                "totalMs": round(total_ns / 1_000_000, 3),
+            }
+        )
+    zones.sort(key=lambda zone: zone["totalMs"], reverse=True)
+    return zones
+
+
 def parse_csv(text, record_frames=0, frame_marker=""):
     """Parse either Tracy aggregate CSV or Tracy -u event CSV."""
     reader = _dict_reader(text)
@@ -268,9 +305,18 @@ def run(args):
                     "totalMs": round(r["total_ns"] / 1_000_000, 3),
                 }
             )
+        gpu = []
+        if args.gpu_csv:
+            if not args.window_events_csv:
+                raise ValueError("--window-events-csv is required with --gpu-csv")
+            gpu = summarize_gpu_csv(
+                Path(args.gpu_csv).read_text(encoding="utf-8"),
+                Path(args.window_events_csv).read_text(encoding="utf-8"),
+                args.record_frames,
+            )
         out = {
             "zones": zones,
-            "gpu": [],
+            "gpu": gpu,
             "frameMarkers": [],
             "frames": frames,
             "window": inc_meta.get("window"),
@@ -401,6 +447,8 @@ Examples:
         help="For Tracy -u exports, summarize only the last N frame-marker intervals.",
     )
     parser.add_argument("--frame-marker", default="", help="Frame marker zone name to use with --record-frames.")
+    parser.add_argument("--gpu-csv", help="GPU-zone CSV exported by a current Tracy release.")
+    parser.add_argument("--window-events-csv", help="Event CSV containing benchmark recording markers.")
     run(parser.parse_args())
 
 

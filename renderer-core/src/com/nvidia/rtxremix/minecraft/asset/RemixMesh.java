@@ -26,9 +26,11 @@ public class RemixMesh extends RemixAssetBase {
     private RemixMeshSurface[] surfaces;
     private final List<ByteBuffer> nativeBuffers = new ArrayList<>();
     private final long estimatedNativeBytes;
+    private final int surfaceCount;
 
     public RemixMesh(RemixMeshSurface[] surfaces) {
         this.surfaces = surfaces;
+        surfaceCount = surfaces.length;
         long bytes = 0;
         for (RemixMeshSurface s : surfaces) {
             nativeBuffers.addAll(s.collectNativeBuffers());
@@ -81,6 +83,11 @@ public class RemixMesh extends RemixAssetBase {
     /** Approximate native vertex/index payload retained by the Remix mesh. */
     public long estimatedNativeBytes() {
         return estimatedNativeBytes;
+    }
+
+    /** Number of native surfaces described by this mesh, available after its CPU data is disposed. */
+    public int surfaceCount() {
+        return surfaceCount;
     }
 
     @Override

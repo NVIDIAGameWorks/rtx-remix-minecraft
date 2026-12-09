@@ -220,6 +220,53 @@ def test_summary_tsv_preserves_zone_names_with_commas(tmp_path):
     assert doc["frameSource"] == "WorldRender.END"
 
 
+def test_compact_json_includes_gpu_zones_inside_recording_window(tmp_path):
+    marker_path = tmp_path / "markers.csv"
+    marker_path.write_text(
+        "\n".join(
+            [
+                "name,src_file,src_line,ns_since_start,exec_time_ns",
+                "benchmark.recording-start,Java,0,10000000,1000",
+                "benchmark.recording-end,Java,0,50000000,1000",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    gpu_path = tmp_path / "gpu.csv"
+    gpu_path.write_text(
+        "\n".join(
+            [
+                "name,src_file,Time from start of program,GPU execution time",
+                "Warmup,gpu.cpp,5000000,9000000",
+                "InjectRTX,gpu.cpp,20000000,4000000",
+                "InjectRTX,gpu.cpp,30000000,6000000",
+                "Cooldown,gpu.cpp,60000000,9000000",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    doc = run_compact(
+        "--compact-json",
+        "--record-frames",
+        "2",
+        "--gpu-csv",
+        str(gpu_path),
+        "--window-events-csv",
+        str(marker_path),
+    )
+
+    assert doc["gpu"] == [
+        {
+            "name": "InjectRTX",
+            "count": 2,
+            "meanUs": 5000.0,
+            "maxUs": 6000.0,
+            "totalMs": 10.0,
+        }
+    ]
+
+
 def test_compact_json_limits_zone_count_by_default(tmp_path):
     csv_path = tmp_path / "summary.csv"
     lines = ["name,src_file,src_line,total_ns,total_perc,counts,mean_ns,min_ns,max_ns,std_ns"]

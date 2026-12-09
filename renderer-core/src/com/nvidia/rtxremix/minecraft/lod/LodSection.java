@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -26,6 +27,9 @@ public final class LodSection {
     static volatile boolean capturing;
 
     private static final ConcurrentLinkedQueue<LodSection> DIRTY = new ConcurrentLinkedQueue<>();
+    private static final AtomicLong GEOMETRY_PUBLICATIONS = new AtomicLong();
+    private static final AtomicLong GEOMETRY_COPY_BYTES = new AtomicLong();
+    private static final AtomicLong PENDING_GEOMETRY_REPLACED = new AtomicLong();
 
     final int minX;
     final int minY;
@@ -49,6 +53,8 @@ public final class LodSection {
     /** The mesh data of both instances. */
     long installedBytes;
     long waterBytes;
+    int groundSurfaces;
+    int waterSurfaces;
     /** The size of the last mesh built for the section, or 0 before one has been. */
     long meshBytes;
     long clipSignature;
@@ -87,10 +93,18 @@ public final class LodSection {
     }
 
     /** Copies the mod's freshly built vertex buffers; any thread. */
-    public void publishGeometry(List<ByteBuffer> opaque, List<ByteBuffer> transparent) {
+    public void publishGeometry(List<ByteBuffer> opaque, List<ByteBuffer> withoutSsao,
+                                List<ByteBuffer> transparent, int vertexBytes) {
         if (!capturing || closed) return;
-        LodGeometry replaced = pending.getAndSet(LodGeometry.copyOf(opaque, transparent));
-        if (replaced != null) replaced.release();
+        LodGeometry published = LodGeometry.copyOf(
+                opaque, withoutSsao, transparent, vertexBytes);
+        GEOMETRY_PUBLICATIONS.incrementAndGet();
+        GEOMETRY_COPY_BYTES.addAndGet(published.bytes());
+        LodGeometry replaced = pending.getAndSet(published);
+        if (replaced != null) {
+            PENDING_GEOMETRY_REPLACED.incrementAndGet();
+            replaced.release();
+        }
         markDirty();
     }
 
@@ -113,6 +127,18 @@ public final class LodSection {
         LodSection section = DIRTY.poll();
         if (section != null) section.queued.set(false);
         return section;
+    }
+
+    static long drainGeometryPublications() {
+        return GEOMETRY_PUBLICATIONS.getAndSet(0);
+    }
+
+    static long drainGeometryCopyBytes() {
+        return GEOMETRY_COPY_BYTES.getAndSet(0);
+    }
+
+    static long drainPendingGeometryReplaced() {
+        return PENDING_GEOMETRY_REPLACED.getAndSet(0);
     }
 
     private void markDirty() {

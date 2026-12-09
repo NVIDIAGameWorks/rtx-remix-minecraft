@@ -23,6 +23,8 @@ from . import util
 # The SDK vendors Tracy v0.8 (protocol 55). Its Windows tools are x86_64 and
 # also run on ARM64 hosts under emulation.
 TRACY_VERSION = "0.8"
+TRACY_UPDATE_VERSION = "0.9.1"
+TRACY_ANALYSIS_VERSION = "0.12.1"
 
 
 def _windows_exe(path: Path) -> bool:
@@ -148,6 +150,84 @@ def fetch_tools() -> None:
     print("Tracy tools ready:")
     print(f"  tracy-capture:   {capture}")
     print(f"  tracy-csvexport: {csvexport}")
+
+
+def analysis_tool_paths() -> tuple[Path, Path, Path]:
+    """Return the two-stage updater and current CSV exporter paths."""
+    root = util.TOOLS_DIR / "tracy-tools" / "analysis"
+    return (
+        root / TRACY_UPDATE_VERSION / "update.exe",
+        root / TRACY_ANALYSIS_VERSION / "tracy-update.exe",
+        root / TRACY_ANALYSIS_VERSION / "tracy-csvexport.exe",
+    )
+
+
+def _download_analysis_release(version: str, archive_name: str, required: tuple[str, ...], target: Path) -> None:
+    root = util.TOOLS_DIR / "tracy-tools" / "analysis"
+    archive = root / archive_name
+    extract_dir = root / f"_extract-{version}"
+    url = f"https://github.com/wolfpld/tracy/releases/download/v{version}/{archive_name}"
+    root.mkdir(parents=True, exist_ok=True)
+    print(f"Downloading Tracy v{version} analysis tools from GitHub...")
+    try:
+        _download_file(url, archive)
+    except RuntimeError as exc:
+        raise RuntimeError(f"Tracy analysis-tool download failed: {exc}") from exc
+    if archive.stat().st_size < 1_000_000:
+        raise RuntimeError(f"Tracy archive is suspiciously small ({archive.stat().st_size} bytes); aborting.")
+    try:
+        with archive.open("rb") as stream:
+            magic = stream.read(6)
+        if archive.suffix == ".7z" and magic != b"7z\xbc\xaf\x27\x1c":
+            raise RuntimeError(f"Tracy archive does not look like a {archive_name} download; aborting.")
+        if archive.suffix == ".zip" and not magic.startswith(b"PK"):
+            raise RuntimeError(f"Tracy archive does not look like a {archive_name} download; aborting.")
+        if extract_dir.exists():
+            shutil.rmtree(extract_dir)
+        extract_dir.mkdir()
+        tar = shutil.which("tar.exe")
+        if not tar:
+            raise RuntimeError(f"tar.exe is required to extract {archive_name} but was not found on PATH.")
+        result = util.run([tar, "-xf", archive, "-C", extract_dir], check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"Failed to extract {archive_name} with tar.exe")
+        sources = []
+        for name in required:
+            source = next((path for path in extract_dir.rglob(name) if path.is_file()), None)
+            if source is None:
+                raise RuntimeError(f"{name} not found in downloaded Tracy archive.")
+            sources.append(source)
+        target.mkdir(parents=True, exist_ok=True)
+        for source, name in zip(sources, required, strict=True):
+            shutil.copy2(source, target / name)
+    finally:
+        shutil.rmtree(extract_dir, ignore_errors=True)
+        archive.unlink(missing_ok=True)
+
+
+def fetch_analysis_tools() -> tuple[Path, Path, Path]:
+    """Stage newer post-capture tools without changing the v0.8 capture protocol."""
+    bridge_updater, current_updater, current_exporter = analysis_tool_paths()
+    binaries = (bridge_updater, current_updater, current_exporter)
+    if all(path.is_file() and path.stat().st_size > 100_000 and _windows_exe(path) for path in binaries):
+        return binaries
+
+    root = util.TOOLS_DIR / "tracy-tools" / "analysis"
+    _download_analysis_release(
+        TRACY_UPDATE_VERSION,
+        f"Tracy-{TRACY_UPDATE_VERSION}.7z",
+        ("update.exe",),
+        root / TRACY_UPDATE_VERSION,
+    )
+    _download_analysis_release(
+        TRACY_ANALYSIS_VERSION,
+        f"windows-{TRACY_ANALYSIS_VERSION}.zip",
+        ("tracy-update.exe", "tracy-csvexport.exe"),
+        root / TRACY_ANALYSIS_VERSION,
+    )
+    if not all(path.stat().st_size > 100_000 and _windows_exe(path) for path in binaries):
+        raise RuntimeError("Downloaded Tracy analysis tools are incomplete or invalid.")
+    return binaries
 
 
 def _tracy_version(dependency: ET.Element, platform: str) -> tuple[str, str]:

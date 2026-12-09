@@ -82,10 +82,19 @@ sourceSets {
     }
 }
 
+configurations {
+    optionalIntegrationTestRuntime
+}
+
 dependencies {
     // Optional at runtime and never shipped: DistantHorizonsMixinPlugin applies
     // the LOD capture mixins only when a compatible Distant Horizons is loaded.
-    (state.minecraft.compileOnlyMods ?: []).each { coordinate -> compileOnly coordinate }
+    (state.minecraft.compileOnlyMods ?: []).each { coordinate ->
+        compileOnly coordinate
+        // API compatibility tests inspect optional integrations without packaging them.
+        testCompileOnly coordinate
+        optionalIntegrationTestRuntime coordinate
+    }
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -101,6 +110,10 @@ tasks.withType(Test).configureEach {
     workingDir = repoRoot
     // Keep terrain publication tests independent of the runner's CPU count.
     systemProperty 'rtxremix.chunk.maxInstalledColumnsPerFrame', '8'
+}
+
+tasks.named('test', Test) {
+    classpath += configurations.optionalIntegrationTestRuntime
 }
 
 // Compiling a runnable target must also leave the native bridge and pinned
