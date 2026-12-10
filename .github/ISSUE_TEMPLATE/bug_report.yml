@@ -47,9 +47,10 @@ body:
     attributes:
       label: Mod file name
       description: >-
-        The full file name from the mods folder in your game directory. It
-        carries the version and the build, and identifies the exact code.
-      placeholder: rtx-remix-renderer-0.1.0-<stamp>-<hash>.jar
+        The full file name from the mods folder in your game directory. For a
+        manually installed release, it identifies the mod version, Minecraft
+        version, loader, and architecture.
+      placeholder: rtx-remix-renderer-0.1.1-mc1.21.1-fabric-win64.jar
     validations:
       required: true
 

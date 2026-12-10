@@ -225,22 +225,22 @@ def test_with_prism_and_no_microsoft_launcher_the_menu_says_what_the_microsoft_l
 
 @pytest.mark.parametrize("mod_loader", [loader.display_name for loader in PROJECT_STATE.loaders])
 def test_a_download_with_two_mod_jars_says_so_and_how_to_fix_it(tmp_path: Path, mod_loader: str):
-    # Extracting a newer download over an older one leaves two JARs in mods\. Saying none were found sends the player
-    # looking for a missing file; the fix is an empty folder.
+    # Extracting a newer download over an older one leaves two JARs in components\. Saying none were found sends
+    # the player looking for a missing file; the fix is an empty folder.
     output = run_harness(tmp_path, "-Action", "MainMenu", "-Installed", "", "-ModLoader", mod_loader, "-TwoJars")
     assert output.returncode == 0, output.stdout + output.stderr
     lines = ANSI.sub("", output.stdout).splitlines()
     text = " ".join(lines)
-    assert "No package mod JAR found" not in text
-    assert "More than one mod JAR is in" in text
+    assert "No component JAR found" not in text
+    assert "More than one component JAR is in" in text
     assert "Extract the download into an empty folder and run the installer again." in text
-    assert "Item: Install | more than one mod JAR in mods\\" in lines
+    assert "Item: Install | more than one mod component in components\\" in lines
     assert "Disabled: Install" in lines
 
 
 @pytest.mark.parametrize("mod_loader", [loader.display_name for loader in PROJECT_STATE.loaders])
 def test_get_dist_mod_jar_names_both_jars_and_the_fix(tmp_path: Path, mod_loader: str):
-    mods = tmp_path / "dist" / "mods" / mod_loader.lower()
+    mods = tmp_path / "dist" / "components" / mod_loader.lower()
     mods.mkdir(parents=True)
     write_default_version_release_state(tmp_path / "dist" / "project-state.json")
     older, newer = "rtx-remix-renderer-0.1.0-1-aaaaaaa-win64.jar", "rtx-remix-renderer-0.1.0-2-bbbbbbb-win64.jar"

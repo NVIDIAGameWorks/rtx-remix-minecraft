@@ -22,11 +22,12 @@ def baseVersion = targetState.mod.version
 def minecraftVersion = targetState.minecraft.version
 def archProperty = providers.gradleProperty('arch').orNull
 def buildArches = resolveRuntimeArches(archProperty)
+def packageVariants = archProperty == null ? ['universal'] : buildArches
 def currentRuntimeArch = System.getProperty('os.arch') == 'aarch64' ? 'arm64' : 'win64'
 def runtimeArch = archProperty ?: currentRuntimeArch
 
 group = targetState.mod.group
-version = runtimePackageVersion(projectDir, baseVersion, archProperty)
+version = runtimePackageVersion(projectDir, baseVersion)
 def resolvedBuildVersion = version.toString()
 
 ext.sharedBuildArches = buildArches
@@ -348,22 +349,42 @@ def worldArchiveTask = tasks.register('worldArchive', Zip) {
 }
 
 def loaderArchives = declaredLoaders.collectEntries { loader ->
-    def releaseArchiveBaseName =
-            "${targetState.mod.id}-${loader.id}-mc${targetState.minecraft.version}"
+    [(loader.id): packageVariants.collectEntries { variant ->
+        [(variant): layout.projectDirectory.file(
+                "${loader.module}/build/distributions/" +
+                runtimeArtifactFileName(
+                        loader.packagedArtifact.pattern,
+                        baseVersion,
+                        targetState.minecraft.version,
+                        variant))]
+    }]
+}
+def installerThinArchives = declaredLoaders.collectEntries { loader ->
     [(loader.id): layout.projectDirectory.file(
-            "${loader.module}/build/distributions/" +
-            "${releaseArchiveBaseName}-${resolvedBuildVersion}.jar")]
+            "${loader.module}/build/installer-components/" +
+            "${targetState.mod.id}-${baseVersion}-mc${targetState.minecraft.version}-" +
+            "${loader.id}-thin.jar")]
 }
 def stageReleaseArchiveTask = tasks.register('stageReleaseArchive', Sync) {
-    description = 'Stages the selected Minecraft target JARs, release content, and installer'
+    description = 'Stages loader components, shared runtimes, release content, and installer'
     group = 'build'
-    dependsOn declaredLoaders.collect { "${it.projectPath}:verifyPackageJar" }
+    dependsOn declaredLoaders.collect { "${it.projectPath}:verifyInstallerThinJar" }
+    dependsOn fetchRuntimeSdkTasks.values(), compileNativeTasks.values(), fetchRuntimeTexturesTask
+    inputs.files(supportedRuntimeArches.collect { file("remix-runtime/${it}/.local-sdk-source") })
+            .withPropertyName('runtimeSourceMarkers')
+            .optional()
+    doFirst {
+        checkRuntimeSourceHomogeneity(projectDir, supportedRuntimeArches)
+    }
     into layout.buildDirectory.dir('release')
     duplicatesStrategy = DuplicatesStrategy.FAIL
     declaredLoaders.each { loader ->
-        from(loaderArchives[loader.id]) {
-            into "mods/${loader.id}"
+        from(installerThinArchives[loader.id]) {
+            into "components/${loader.id}"
         }
+    }
+    into('runtime') {
+        with runtimePayloadSpec(projectDir, supportedRuntimeArches)
     }
     from(materialsArchiveTask) {
         into 'resourcepacks'
@@ -381,6 +402,12 @@ def stageReleaseArchiveTask = tasks.register('stageReleaseArchive', Sync) {
     from('packaging/licenses') {
         into 'packaging/licenses'
     }
+    doLast {
+        verifyRuntimePayloadDirectory(
+                layout.buildDirectory.dir('release/runtime').get().asFile,
+                projectDir,
+                supportedRuntimeArches)
+    }
 }
 
 def releaseArchiveTask = tasks.register('releaseArchive', Zip) {
@@ -397,7 +424,7 @@ def releaseArchiveTask = tasks.register('releaseArchive', Zip) {
     reproducibleFileOrder = true
 }
 
-tasks.register('stageReleaseAssets', Sync) {
+def stageReleaseAssetsTask = tasks.register('stageReleaseAssets', Sync) {
     description = 'Stages the files published by a GitHub release'
     group = 'build'
     // Release publication is gated by each loader's conventional package
@@ -406,9 +433,20 @@ tasks.register('stageReleaseAssets', Sync) {
     into layout.buildDirectory.dir('release-assets')
     duplicatesStrategy = DuplicatesStrategy.FAIL
     declaredLoaders.each { loader ->
-        from(loaderArchives[loader.id])
+        packageVariants.each { variant ->
+            from(loaderArchives[loader.id][variant])
+        }
     }
     from(materialsArchiveTask)
     from(worldArchiveTask)
     from(releaseArchiveTask)
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (archProperty && [stageReleaseArchiveTask, releaseArchiveTask, stageReleaseAssetsTask].any { graph.hasTask(it.get()) }) {
+        throw new GradleException(
+                "The installer release is always universal and cannot be built with -Parch=${archProperty}. " +
+                "Omit -Parch for releaseArchive/stageReleaseArchive/stageReleaseAssets, or use package " +
+                "with -Parch=${archProperty} to build standalone architecture-specific JARs.")
+    }
 }

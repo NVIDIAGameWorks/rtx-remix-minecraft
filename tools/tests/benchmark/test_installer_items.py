@@ -207,9 +207,11 @@ def files(folder: Path) -> list[str]:
 @pytest.fixture
 def dist(tmp_path: Path) -> Path:
     path = tmp_path / "dist"
-    for folder in ("mods/fabric", "resourcepacks", "saves"):
+    for folder in ("components/fabric", "resourcepacks", "saves"):
         (path / folder).mkdir(parents=True)
-    (path / "mods" / "fabric" / JAR).write_bytes(b"jar")
+    with zipfile.ZipFile(path / "components" / "fabric" / JAR, "w") as archive:
+        for arch in ("win64", "arm64"):
+            archive.writestr(f"native/remix-sdk-{arch}/d3d9.dll", b"runtime")
     write_default_version_release_state(path / "project-state.json")
     (path / "resourcepacks" / PACK).write_bytes(PACK_BYTES)
     write_zip(path / "saves" / WORLD_ZIP, {f"{WORLD}/level.dat": b"level"})
@@ -374,7 +376,7 @@ def test_continue_is_disabled_with_nothing_ticked(run: Run):
     [
         (f"saves/{WORLD_ZIP}", "RTX Remix Showcase World", 2),
         (f"resourcepacks/{PACK}", "RTX Remix Materials", 1),
-        (f"mods/fabric/{JAR}", "RTX Remix Renderer", 0),
+        (f"components/fabric/{JAR}", "RTX Remix Renderer", 0),
     ],
 )
 def test_an_item_missing_from_the_bundle_is_disabled_and_unticked(
