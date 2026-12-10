@@ -3,6 +3,12 @@
   "key.rtxremix.toggleRtx": "Toggle RTX Rendering",
   "category.rtxremix": "RTX Remix",
 
+  "rtxremix.memory.dh.title": "[RTX Remix] More memory is recommended",
+  "rtxremix.memory.dh.body": "Distant Horizons terrain can stutter or freeze with only %s MB allocated. For smoother play, allocate at least %s MB (6 GB), then restart Minecraft.",
+  "rtxremix.memory.dh.instructions": "CurseForge: Profile Options > Memory Settings > 6144 MB. Prism Launcher: Edit > Settings > Java > Maximum memory > 6144 MiB.",
+  "rtxremix.memory.dh.instructions.official": "Minecraft Launcher: Installations > your profile > More Options > JVM Arguments. Change the existing -Xmx value to -Xmx6G.",
+  "rtxremix.memory.dh.fallback": "If your computer cannot spare 6 GB, turn off LOD Terrain in RTX Remix Settings.",
+
   "block.rtx-remix-renderer.copper_beacon": "Copper Beacon",
   "container.rtx-remix-renderer.copper_beacon": "Copper Beacon Controls",
   "container.rtx-remix-renderer.copper_beacon.dye": "Dye",

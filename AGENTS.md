@@ -294,6 +294,11 @@ both. Distant Horizons updates and uploads its LOD sections from its own hook
 at the head of `LevelRenderer.renderSectionLayer`, so the capture gets nothing
 unless that hook runs: the mod's cancel of vanilla's terrain layers sits at the
 method's first call, behind every head hook (`WorldRendererMixin`).
+The installer and developer launcher recommend a 6 GB Java heap. A
+CurseForge-style JAR install cannot change launcher memory, so below that
+threshold a client with Distant Horizons gets one plain-language chat warning
+per game launch, including launcher UI directions and the option to disable LOD
+Terrain (`DistantHorizonsMemoryAdvice`, `MinecraftClientRuntime`).
 
 **Allocation.** The collector's concurrent work is what stretches frames at
 high render distance, so the hot vanilla paths that run per section or per

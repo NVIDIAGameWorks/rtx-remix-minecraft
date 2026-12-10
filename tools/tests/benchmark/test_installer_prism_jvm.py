@@ -231,6 +231,11 @@ PREVIOUS_RECOMMENDED = {
         "-Xmx12G -XX:SoftMaxHeapSize=8G -XX:+UseZGC -XX:+ZGenerational -XX:ZUncommitDelay=30 -Xss1M "
         "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump"
     ),
+    "2026-12-09": (
+        "-Xmx2G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 "
+        "-XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M "
+        "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump"
+    ),
 }
 # Every set of recommended JVM args an installer has written, the current one last. Until this installer, each went into
 # the Prism instance as it is, -Xmx included.
@@ -630,8 +635,9 @@ def test_an_unreadable_record_still_lets_the_installer_set_memory_where_none_is_
 
 @pytest.mark.parametrize("record", [True, False], ids=["recorded", "not-recorded"])
 def test_the_record_marks_args_the_installer_wrote_that_the_list_misses(sync: Sync, tmp_path: Path, record: bool):
-    next_args = NEXT_RECOMMENDED["gc-list"]
-    configured, _ = sync(NEW_INSTANCE, unattended=True)
+    unlisted_current = NEXT_RECOMMENDED["gc-list"]
+    next_args = unlisted_current.replace("-XX:+UseZGC", "-XX:+UseShenandoahGC")
+    configured, _ = sync(NEW_INSTANCE, unattended=True, next_jvm_args=unlisted_current, unlisted=True)
     if not record:
         (tmp_path / RECORD).unlink()
 
@@ -639,7 +645,7 @@ def test_the_record_marks_args_the_installer_wrote_that_the_list_misses(sync: Sy
 
     # Without its record, the next installer cannot tell its predecessor's args from the user's, so it asks.
     assert (PROMPTED in output) is not record
-    assert cfg_values(text)["JvmArgs"] == (prism_form(next_args) if record else RECOMMENDED_FOR_PRISM)
+    assert cfg_values(text)["JvmArgs"] == (prism_form(next_args) if record else prism_form(unlisted_current))
 
 
 def test_export_takes_the_record_with_instance_cfg_and_leaves_the_backup(tmp_path: Path):
@@ -985,7 +991,11 @@ def test_every_recommended_jvm_args_in_git_history_is_the_installers(previous_re
 
 def test_recommended_args_give_the_developer_tools_memory(memory_settings: MemorySettings):
     # The developer tools' Prism instance writes the same memory for these arguments.
-    assert memory_settings(RECOMMENDED) == {"OverrideMemory": "true", "MinMemAlloc": "512", "MaxMemAlloc": "2048"}
+    assert memory_settings(RECOMMENDED) == {
+        "OverrideMemory": "true",
+        "MinMemAlloc": "512",
+        "MaxMemAlloc": str(RECOMMENDED_HEAP_MIB),
+    }
 
 
 @pytest.mark.parametrize(

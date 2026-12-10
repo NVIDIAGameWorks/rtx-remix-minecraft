@@ -17,6 +17,8 @@ import com.nvidia.rtxremix.minecraft.logic.MarkerBlockScanner;
 import com.nvidia.rtxremix.minecraft.logic.ZoneDefinition;
 import com.nvidia.rtxremix.minecraft.logic.ZonePersistentState;
 import com.nvidia.rtxremix.minecraft.logic.ZoneRegistry;
+import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsMemoryAdvice;
+import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsMixinPlugin;
 import com.nvidia.rtxremix.minecraft.profiling.TracyGCListener;
 import com.nvidia.rtxremix.minecraft.profiling.ProfileScope;
 import com.nvidia.rtxremix.minecraft.sky.SkyRenderer;
@@ -36,6 +38,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.ToIntBiFunction;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
@@ -72,6 +75,8 @@ public final class MinecraftClientRuntime implements MinecraftRuntime.Host {
     private boolean menuReadFailureLogged;
     private boolean clientStarted;
     private boolean pendingJoin;
+    private boolean distantHorizonsMemoryWarningShown;
+    private boolean distantHorizonsMemoryWarningScheduled;
     private RtxSettings settings;
     private RtxSettingsStore settingsStore;
     private RemixRenderer rendererAwaitingNativeShutdown;
@@ -368,6 +373,7 @@ public final class MinecraftClientRuntime implements MinecraftRuntime.Host {
         if (renderer == null) {
             return;
         }
+        scheduleDistantHorizonsMemoryWarning(client);
         pendingJoin = false;
         // JOIN and DISCONNECT are not paired during server reconfiguration.
         // Release state owned by the previous world before acquiring this one,
@@ -382,6 +388,58 @@ public final class MinecraftClientRuntime implements MinecraftRuntime.Host {
         ZoneRegistry zones = renderer.getZoneRegistry();
         restoreWorldSavedZones(client, renderer, zones);
         acquireWorldConfLayers(client, renderer);
+    }
+
+    private void scheduleDistantHorizonsMemoryWarning(Minecraft client) {
+        long maxHeapBytes = Runtime.getRuntime().maxMemory();
+        if (distantHorizonsMemoryWarningShown
+                || distantHorizonsMemoryWarningScheduled
+                || !DistantHorizonsMixinPlugin.active()
+                || !DistantHorizonsMemoryAdvice.shouldWarn(maxHeapBytes)
+                || client.level == null) {
+            return;
+        }
+
+        ClientLevel joinedLevel = client.level;
+        distantHorizonsMemoryWarningScheduled = true;
+        client.execute(() -> {
+            distantHorizonsMemoryWarningScheduled = false;
+            if (distantHorizonsMemoryWarningShown
+                    || client.level != joinedLevel
+                    || client.player == null
+                    || !DistantHorizonsMixinPlugin.active()) {
+                return;
+            }
+
+            long currentMaxHeapBytes = Runtime.getRuntime().maxMemory();
+            if (!DistantHorizonsMemoryAdvice.shouldWarn(currentMaxHeapBytes)) {
+                return;
+            }
+            distantHorizonsMemoryWarningShown = true;
+            client.player.displayClientMessage(
+                    Component.translatable("rtxremix.memory.dh.title")
+                            .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
+                    false);
+            client.player.displayClientMessage(
+                    Component.translatable(
+                                    "rtxremix.memory.dh.body",
+                                    DistantHorizonsMemoryAdvice.heapMiB(currentMaxHeapBytes),
+                                    DistantHorizonsMemoryAdvice.RECOMMENDED_HEAP_MIB)
+                            .withStyle(ChatFormatting.YELLOW),
+                    false);
+            client.player.displayClientMessage(
+                    Component.translatable("rtxremix.memory.dh.instructions")
+                            .withStyle(ChatFormatting.GRAY),
+                    false);
+            client.player.displayClientMessage(
+                    Component.translatable("rtxremix.memory.dh.instructions.official")
+                            .withStyle(ChatFormatting.GRAY),
+                    false);
+            client.player.displayClientMessage(
+                    Component.translatable("rtxremix.memory.dh.fallback")
+                            .withStyle(ChatFormatting.GRAY),
+                    false);
+        });
     }
 
     public void onClientStopping() {

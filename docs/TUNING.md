@@ -264,10 +264,20 @@ Path tracing does not remove Minecraft's allocation rate, it adds a render
 thread that must not be paused.
 
 These are the Minecraft 1.21.1 launcher defaults for supported Windows
-arches: a 2 GB heap with G1GC. Measured on N1X, they showed none of the large
-frame-time spikes seen with generational ZGC. Reducing allocation volume stays
-necessary regardless of collector, since concurrent collector work competes with
-the render thread.
+arches: a 6 GB heap with G1GC. With Distant Horizons terrain active, paired
+RTXDemo captures at 2 GB spent 42–45% of the measured window in stop-the-world
+GC; 4 GB reduced that to about 3%, but the heap still reached its limit. An
+8 GB diagnostic run used only about 4.1 GB and committed about 4.6 GB, so 6 GB
+provides practical headroom without reserving 8 GB up front. Reducing allocation
+volume stays necessary regardless of collector, since the larger heap changed
+when the work ran rather than removing its tens of gigabytes of allocation.
+
+The release installer and developer launcher apply this heap directly.
+CurseForge and other mod-platform JAR installs cannot change launcher memory.
+When Distant Horizons is present below 6 GB, the mod therefore posts one
+plain-language chat warning per game launch with CurseForge, Prism Launcher,
+and generic launcher directions. A player whose computer cannot spare 6 GB can
+turn off **LOD Terrain** in RTX Remix Settings instead.
 
 The Intel driver workaround must keep this exact spelling:
 
