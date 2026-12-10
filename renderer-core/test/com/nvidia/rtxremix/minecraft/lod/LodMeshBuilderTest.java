@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -137,6 +138,53 @@ class LodMeshBuilderTest {
         assertEquals(32f, minLocal(water, 0));
         assertEquals(64f, maxLocal(water, 0));
         assertEquals(0, ground.quads, "the seabed is not built again");
+    }
+
+    @Test
+    void materialReadinessChecksEachDistinctAtlasTileOnce() {
+        ByteBuffer dh = quads(4);
+        for (int quad = 0; quad < 4; quad++) {
+            top(dh, quad, quad + 1, 64, 0, 1, STONE, 1, 1, 1);
+        }
+        int[] tileIds = {7, 7, 0xFFFE, 0xFFFE};
+        for (int quad = 0; quad < tileIds.length; quad++) {
+            dh.putShort(quad * LodMeshBuilder.DH_QUAD_BYTES + LodMeshBuilder.TILE_ID_OFFSET,
+                    (short) tileIds[quad]);
+        }
+        dh.flip();
+
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of());
+        List<Integer> checked = new ArrayList<>();
+        boolean[] highTileMissing = {false};
+        LodMaterialResolver materials = new LodMaterialResolver() {
+            @Override
+            public com.nvidia.rtxremix.minecraft.asset.RemixMaterial material(
+                    int tileId, boolean translucent, boolean cutout) {
+                return null;
+            }
+
+            @Override
+            public boolean hasMaterial(int tileId) {
+                checked.add(tileId);
+                return !highTileMissing[0] || tileId != 0xFFFE;
+            }
+        };
+        try {
+            assertEquals(2, geometry.materialTileCount());
+            assertTrue(geometry.materialsReady(materials));
+            assertEquals(List.of(7, 0xFFFE), checked);
+
+            checked.clear();
+            assertTrue(geometry.materialsReady(materials));
+            assertEquals(List.of(7, 0xFFFE), checked, "the cached list remains unique");
+
+            checked.clear();
+            highTileMissing[0] = true;
+            assertFalse(geometry.materialsReady(materials));
+            assertEquals(List.of(7, 0xFFFE), checked, "an unsigned high tile id still gates the build");
+        } finally {
+            geometry.release();
+        }
     }
 
     @Test

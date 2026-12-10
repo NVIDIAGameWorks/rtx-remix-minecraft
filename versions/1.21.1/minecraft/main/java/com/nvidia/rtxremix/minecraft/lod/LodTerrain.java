@@ -920,7 +920,7 @@ public final class LodTerrain {
                 continue;
             }
             materialChecks++;
-            materialTileScans += section.geometry.quadCount;
+            materialTileScans += section.geometry.materialTileCount();
             if (!section.geometry.materialsReady(materials)) {
                 materialDeferrals++;
                 buildQueue.add(section);

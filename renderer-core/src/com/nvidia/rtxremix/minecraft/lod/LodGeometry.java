@@ -7,6 +7,7 @@ package com.nvidia.rtxremix.minecraft.lod;
 import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -17,6 +18,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * build holds another; the last release returns the buffer.
  */
 final class LodGeometry {
+
+    private static final int TILE_ID_COUNT = 1 << 16;
+    private static final ThreadLocal<UniqueTileScratch> UNIQUE_TILE_SCRATCH =
+            ThreadLocal.withInitial(UniqueTileScratch::new);
 
     enum Lane {
         OPAQUE,
@@ -101,18 +106,32 @@ final class LodGeometry {
 
     /** Whether every tile this geometry references has a render-thread-created material. */
     boolean materialsReady(LodMaterialResolver materials) {
-        short[] tileIds = materialTileIds;
-        if (tileIds == null) {
-            tileIds = new short[quadCount];
-            for (int quad = 0; quad < quadCount; quad++) {
-                tileIds[quad] = data.getShort(quad * quadBytes + 14);
-            }
-            materialTileIds = tileIds;
-        }
-        for (short tileId : tileIds) {
+        for (short tileId : materialTileIds()) {
             if (!materials.hasMaterial(tileId & 0xFFFF)) return false;
         }
         return true;
+    }
+
+    int materialTileCount() {
+        return materialTileIds().length;
+    }
+
+    private short[] materialTileIds() {
+        short[] tileIds = materialTileIds;
+        if (tileIds != null) return tileIds;
+
+        UniqueTileScratch scratch = UNIQUE_TILE_SCRATCH.get();
+        int epoch = scratch.nextEpoch();
+        int count = 0;
+        for (int quad = 0; quad < quadCount; quad++) {
+            int tileId = data.getShort(quad * quadBytes + LodMeshBuilder.TILE_ID_OFFSET) & 0xFFFF;
+            if (scratch.epochs[tileId] == epoch) continue;
+            scratch.epochs[tileId] = epoch;
+            scratch.tileIds[count++] = (short) tileId;
+        }
+        tileIds = Arrays.copyOf(scratch.tileIds, count);
+        materialTileIds = tileIds;
+        return tileIds;
     }
 
     private boolean isWater(int quad) {
@@ -148,6 +167,20 @@ final class LodGeometry {
             source.limit(source.position()
                     + source.remaining() - source.remaining() % quadBytes);
             data.put(source);
+        }
+    }
+
+    private static final class UniqueTileScratch {
+        private final int[] epochs = new int[TILE_ID_COUNT];
+        private final short[] tileIds = new short[TILE_ID_COUNT];
+        private int epoch = 1;
+
+        private int nextEpoch() {
+            if (epoch == Integer.MAX_VALUE) {
+                Arrays.fill(epochs, 0);
+                epoch = 1;
+            }
+            return epoch++;
         }
     }
 }

@@ -42,6 +42,8 @@ final class LodMeshBuilder {
     static final int DH_QUAD_BYTES = 4 * DH_VERTEX_BYTES;
     /** Where a quad's first vertex holds its block material id. */
     static final int MATERIAL_OFFSET = 12;
+    /** Where a quad's first vertex holds its unsigned block-ratio atlas tile id. */
+    static final int TILE_ID_OFFSET = 14;
     /** {@code EDhApiBlockMaterial.WATER}. */
     static final int WATER_MATERIAL = 12;
     static final float SINK = 1f / 32f;
@@ -272,7 +274,7 @@ final class LodMeshBuilder {
                                     DecodedQuad decoded, DecodedQuad clipped) {
         int base = quad * geometry.quadBytes;
         int material = data.get(base + MATERIAL_OFFSET) & 0xFF;
-        int tileId = data.getShort(base + 14) & 0xFFFF;
+        int tileId = data.getShort(base + TILE_ID_OFFSET) & 0xFFFF;
         int face = data.get(base + 13);
         if (face < DOWN || face > EAST) return;
         boolean translucent = geometry.lane(quad) == LodGeometry.Lane.TRANSPARENT;
