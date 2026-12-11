@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft;
 
+import com.nvidia.rtxremix.core.CrashReportTags;
 import com.nvidia.rtxremix.core.LauncherAccountOptions;
 import com.nvidia.rtxremix.core.HostGraphicsIntegration;
 import com.nvidia.rtxremix.core.RemixAssetStores;
@@ -60,6 +61,7 @@ import com.nvidia.rtxremix.minecraft.entity.RemixFirstPersonPass;
 import com.nvidia.rtxremix.minecraft.cloud.CloudRenderer;
 import com.nvidia.rtxremix.minecraft.cloud.MinecraftCloudCapture;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -76,6 +78,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -349,14 +352,24 @@ public class RemixRenderer {
             // are only read at device/swapchain creation (e.g. frame generation)
             // take effect. Benchmark runs use this for per-run config matrices.
             String extraConf = System.getenv("RTXREMIX_EXTRA_RTXCONF");
-            Map<String, String> configOverrides =
+            Map<String, String> extraOverrides =
                     RemixRendererSession.parseConfigOverrides(extraConf);
-            for (Map.Entry<String, String> entry : configOverrides.entrySet()) {
+            for (Map.Entry<String, String> entry : extraOverrides.entrySet()) {
                 LOGGER.info(
                         "RTXREMIX_EXTRA_RTXCONF: {} = {}",
                         entry.getKey(),
                         entry.getValue());
             }
+            // Written before startup(), so the runtime has the tags when it
+            // first reads its options, not a frame after it has started.
+            String crashReportTags = CrashReportTags.optionValue(
+                    MinecraftPlatform.services().modVersion(),
+                    SharedConstants.getCurrentVersion().getName(),
+                    MinecraftPlatform.services().loaderId());
+            LOGGER.info("Crash report tags: {}", crashReportTags);
+            Map<String, String> configOverrides = new LinkedHashMap<>();
+            configOverrides.put(CrashReportTags.OPTION, crashReportTags);
+            configOverrides.putAll(extraOverrides);
 
             RemixRendererSession.OpenResult opened = RemixRendererSession.open(
                     dllPath,
