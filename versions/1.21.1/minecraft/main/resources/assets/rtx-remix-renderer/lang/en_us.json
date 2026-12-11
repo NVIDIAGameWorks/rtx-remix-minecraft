@@ -66,6 +66,7 @@
   "rtxremix.settings.group.sky": "Sky",
   "rtxremix.settings.group.clouds": "Clouds",
   "rtxremix.settings.group.blockLights": "Block Lights",
+  "rtxremix.settings.group.heldLights": "Held Lights",
   "rtxremix.settings.group.tonemapping": "Tonemapping",
   "rtxremix.settings.group.eyeAdaptation": "Eye Adaptation",
   "rtxremix.settings.group.materials": "Materials",
@@ -108,6 +109,8 @@
   "rtxremix.setting.blockLights.candles": "Candles",
   "rtxremix.setting.blockLights.candleCakes": "Candle Cakes",
   "rtxremix.setting.blockLights.multiplier.tip": "Multiplies this block light's normal brightness. Off disables it; 1.00\u00d7 keeps the intended brightness. Changes apply when you leave this screen and rebuild loaded terrain once.",
+  "rtxremix.setting.heldLights.underwaterFlames": "Underwater Torches",
+  "rtxremix.setting.heldLights.underwaterFlames.tip": "When off, held torches go out when you dive underwater, since fire can't breathe. Bring a lantern instead!",
 
   "rtxremix.setting.materials.terrainEmission": "Block Glow Intensity",
   "rtxremix.setting.materials.terrainEmission.tip": "Multiplies the light emitted by glowing block surfaces. Off disables their glow; 1.00\u00d7 keeps the intended brightness. This does not change block lights such as torches.",

@@ -33,7 +33,8 @@ since it measures the renderer.
 
 ## Lighting
 
-This page shapes the sky's light and appearance, clouds, and block lights.
+This page shapes the sky's light and appearance, clouds, block lights, and
+held lights.
 Clouds still follow Minecraft's own cloud option: Off removes them regardless
 of the selected style, while Fast and Fancy draw the same geometry here.
 
@@ -49,6 +50,12 @@ The table commits changed rows together when you leave and rebuilds the loaded
 terrain once, rather than rebuilding every block light at each drag position.
 It has its own Reset: the Lighting page's Reset does not reach into it, but
 Reset All on the landing page does.
+
+**Underwater Torches**, under Held Lights, decides what water does to a torch
+or soul torch in a hand. Off, the default, puts the flame, its glow and its
+light out while the holder's eyes are under water, and they return on
+surfacing; a lantern stays lit. On keeps torches burning. It applies to every
+holder you can see, and `/rtx heldlights underwater` flips the same setting.
 
 ## Image & Exposure
 

@@ -24,7 +24,7 @@ renderer is not initialized, run `/rtx status` first.
 | `/rtx particles` | Toggle path-traced particles |
 | `/rtx sky` | Toggle the path-traced sky |
 | `/rtx heldlights` | Put out or relight all lights held by the local player, like Toggle Held Lights (default `G`) |
-| `/rtx heldlights underwater` | Toggle whether held open flames stay lit when the holder's eyes are under water; they go out by default |
+| `/rtx heldlights underwater` | Toggle whether held open flames stay lit when the holder's eyes are under water; they go out by default. The same switch as Underwater Torches on the Lighting settings page, where a change is saved |
 
 The capture toggles are diagnostic. Turning one off tells you which part of the
 scene a problem belongs to, which is useful in a bug report.
@@ -158,7 +158,7 @@ folder. Camera commands are unavailable while a benchmark is running.
 |---|---|
 | Toggle RTX Rendering (default `F8`) | Turn path tracing off, or back on, without opening chat. The new state shows above the hotbar |
 | `Alt+X` | Open the RTX Remix runtime's own developer overlay, or close whichever Remix overlay is open, including the Graphics Settings menu that the button on the settings screen opens; each menu's own close button closes it too. What you change in either overrides the mod's settings. While one is open, Minecraft receives no keyboard or mouse input at all, Escape included; close the menu or press `Alt+X` to return |
-| Toggle Held Lights (default `G`) | Put out everything lit in your hands, a torch's flame and light or a Copper Beacon's beam, and light it again |
+| Toggle Held Lights (default `G`) | Put out everything lit in your hands, a torch's flame, glow and light or a Copper Beacon's beam, and light it again |
 | `R` | Start and stop a camera recording, once `/rtx camera record` has armed it |
 | `=` and `-` | While recording, move the time of day forward or back in normal steps. Hold `Ctrl` for larger steps |
 | `F1` | Hide the interface, including your own hand |
@@ -168,7 +168,8 @@ folder. Camera commands are unavailable while a benchmark is running.
 Set bindings for the named actions in Options, Controls, under RTX Remix.
 Toggle Held Lights affects only your client: nothing is sent to the server, so
 what other players hold stays lit whatever you press. By default, an open flame
-goes out while any holder's head is under water and returns on surfacing.
+goes out while any holder's head is under water and returns on surfacing;
+Underwater Torches on the Lighting settings page keeps it burning.
 `R` is only intercepted while a recording is armed or running, and `=` and `-`
 only while one is running. None is intercepted while a menu is open.
 

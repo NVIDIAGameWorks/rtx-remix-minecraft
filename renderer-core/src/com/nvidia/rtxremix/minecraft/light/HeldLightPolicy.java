@@ -22,8 +22,10 @@ package com.nvidia.rtxremix.minecraft.light;
  */
 public final class HeldLightPolicy {
 
+    public static final boolean DEFAULT_FLAMES_ALLOWED_UNDERWATER = false;
+
     private static boolean localHeldLightsOff = false;
-    private static boolean flamesAllowedUnderwater = false;
+    private static boolean flamesAllowedUnderwater = DEFAULT_FLAMES_ALLOWED_UNDERWATER;
 
     private HeldLightPolicy() {}
 

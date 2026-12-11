@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.RemixException;
+import com.nvidia.rtxremix.minecraft.light.HeldLightState;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +66,27 @@ class RtxSettingsFactoryTest {
 
         assertTrue(setting.isEmpty());
         assertTrue(writes.isEmpty());
+    }
+
+    @Test
+    void underwaterFlamesIsTheSwitchTheHeldLightCommandWrites() {
+        RtxSetting<Boolean> setting = RtxSettingsFactory.underwaterFlames();
+        try {
+            assertFalse(setting.defaultValue());
+            assertFalse(setting.get());
+
+            HeldLightState.setFlamesAllowedUnderwater(true);
+            assertTrue(setting.get());
+            assertFalse(setting.isDefault());
+
+            setting.reset();
+            assertFalse(HeldLightState.areFlamesAllowedUnderwater());
+
+            setting.apply(true);
+            assertTrue(HeldLightState.areFlamesAllowedUnderwater());
+        } finally {
+            HeldLightState.setFlamesAllowedUnderwater(false);
+        }
     }
 
     private RtxSetting<Boolean> remixBool(Function<String, String> configReader) {
