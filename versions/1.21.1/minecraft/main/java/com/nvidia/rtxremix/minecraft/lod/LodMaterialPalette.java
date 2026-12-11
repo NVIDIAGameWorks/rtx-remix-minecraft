@@ -20,6 +20,8 @@ import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsCompat;
 import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -216,14 +218,10 @@ final class LodMaterialPalette implements LodMaterialResolver {
                 patches[i] = patch(tile.id(), slice(data, offset));
                 cutoutPatches[i] = patch(tile.id(), slice(data, cutoutOffset));
             }
-            TextureBatchEntry ordinary = new TextureBatchEntry();
-            ordinary.handle = texture.getHandle();
-            ordinary.patches = patches;
-            TextureBatchEntry cutout = new TextureBatchEntry();
-            cutout.handle = cutoutTexture.getHandle();
-            cutout.patches = cutoutPatches;
             TexturePatchInfo info = new TexturePatchInfo();
-            info.entries = new TextureBatchEntry[] {ordinary, cutout};
+            info.entries = batchEntries(
+                    texture.getHandle(), patches,
+                    cutoutTexture.getHandle(), cutoutPatches);
             api.updateTextureFromMemory(info);
             for (DistantHorizonsCompat.AtlasTile tile : snapshot.tiles()) {
                 int id = tile.id() & 0xFFFF;
@@ -233,6 +231,35 @@ final class LodMaterialPalette implements LodMaterialResolver {
             }
         } finally {
             DirectBufferPool.release(data);
+        }
+    }
+
+    static TextureBatchEntry[] batchEntries(long textureHandle, TexturePatch[] patches,
+                                             long cutoutTextureHandle, TexturePatch[] cutoutPatches) {
+        if (patches.length != cutoutPatches.length) {
+            throw new IllegalArgumentException("Atlas variants have different patch counts");
+        }
+        List<TextureBatchEntry> entries = new ArrayList<>();
+        appendPatchRuns(entries, textureHandle, patches);
+        appendPatchRuns(entries, cutoutTextureHandle, cutoutPatches);
+        return entries.toArray(TextureBatchEntry[]::new);
+    }
+
+    private static void appendPatchRuns(List<TextureBatchEntry> entries, long handle,
+                                        TexturePatch[] patches) {
+        int start = 0;
+        while (start < patches.length) {
+            int end = start + 1;
+            while (end < patches.length
+                    && patches[end].dstY == patches[end - 1].dstY
+                    && patches[end].dstX == patches[end - 1].dstX + TILE_SIZE) {
+                end++;
+            }
+            TextureBatchEntry entry = new TextureBatchEntry();
+            entry.handle = handle;
+            entry.patches = Arrays.copyOfRange(patches, start, end);
+            entries.add(entry);
+            start = end;
         }
     }
 
