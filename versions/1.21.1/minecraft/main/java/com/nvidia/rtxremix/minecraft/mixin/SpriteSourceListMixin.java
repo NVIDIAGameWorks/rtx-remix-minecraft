@@ -25,30 +25,13 @@ public abstract class SpriteSourceListMixin {
         List<LabPBRSidecarFilter.DirectorySource> directories = new ArrayList<>();
         for (SpriteSource source : sources) {
             if (source instanceof DirectoryLister directory) {
-                String sourcePath = rtxremix$directoryField(directory, "sourcePath");
-                String idPrefix = rtxremix$directoryField(directory, "idPrefix");
-                if (sourcePath != null && idPrefix != null) {
-                    directories.add(new LabPBRSidecarFilter.DirectorySource(sourcePath, idPrefix));
-                }
+                DirectoryListerAccessor accessor = (DirectoryListerAccessor) directory;
+                directories.add(new LabPBRSidecarFilter.DirectorySource(
+                        accessor.rtxremix$getSourcePath(), accessor.rtxremix$getIdPrefix()));
             }
         }
         List<SpriteSource> result = new ArrayList<>(sources);
         result.add(new LabPBRSidecarFilter(directories));
         return result;
-    }
-
-    /**
-     * 1.21.1's {@link DirectoryLister} keeps its folder and prefix in private fields and exposes no
-     * accessors, so read them reflectively. A missing field yields no directory source and the filter
-     * then keeps every suffixed sprite rather than dropping one it cannot resolve.
-     */
-    private static String rtxremix$directoryField(DirectoryLister directory, String name) {
-        try {
-            java.lang.reflect.Field field = DirectoryLister.class.getDeclaredField(name);
-            field.setAccessible(true);
-            return (String) field.get(directory);
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
     }
 }
