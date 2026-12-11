@@ -15,7 +15,6 @@ from rtx_tools.benchmark import util
 WORKFLOWS = util.PROJECT_DIR / ".github" / "workflows"
 RELEASE = WORKFLOWS / "release.yml"
 BUILD = WORKFLOWS / "build.yml"
-CHECK = WORKFLOWS / "check.yml"
 VALIDATOR = util.PROJECT_DIR / ".github" / "scripts" / "validate-project-state.ps1"
 
 PIN = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[\w./-]+)@(?P<sha>[0-9a-f]{40}) # v\d")
@@ -36,9 +35,9 @@ def _top_level_block(lines, key):
     return block
 
 
-def _job(name):
+def _job(name, workflow=RELEASE):
     """One job's lines, from its two-space-indented `name:` line to the next job."""
-    block = _top_level_block(_lines(RELEASE), "jobs")
+    block = _top_level_block(_lines(workflow), "jobs")
     start = block.index(f"  {name}:")
     job = [block[start]]
     for line in block[start + 1 :]:
@@ -99,7 +98,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             {match["action"] for match in pinned},
         )
 
-    def test_checkout_and_java_pins_match_the_build_workflow(self):
+    def test_shared_action_pins_match_the_build_workflow(self):
         release = {match["action"]: match["sha"] for match in _uses(_lines(RELEASE))}
         build = {match["action"]: match["sha"] for match in _uses(_lines(BUILD))}
 
@@ -108,7 +107,6 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_ci_uses_the_manifest_target_matrix_on_main(self):
         build = BUILD.read_text(encoding="utf-8")
-        check = CHECK.read_text(encoding="utf-8")
 
         self.assertIn("validate-project-state.ps1", build)
         self.assertIn("-GitHubOutput $env:GITHUB_OUTPUT", build)
@@ -121,22 +119,17 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('"-PmcVersion=$env:TARGET_MINECRAFT_VERSION"', build)
         self.assertIn('"-Ploader=$env:TARGET_LOADER"', build)
         self.assertNotIn("-Parch", build)
-        self.assertIn("validate-project-state.ps1", check)
-        self.assertIn("branches: [main]", check)
-        self.assertIn("fromJSON(needs.catalog.outputs.matrix)", check)
-        self.assertNotIn('"mc/**"', build + check)
-        self.assertRegex(build, r"(?m)^  build:\n    name: build$")
-        self.assertIn("needs: [catalog, targets, packages]", build)
-        self.assertEqual(1, build.count("$env:TARGET_BUILD_TASK $env:TARGET_TEST_TASK"))
+        self.assertNotIn('"mc/**"', build)
+        self.assertEqual(1, build.count("$env:TARGET_TEST_TASK"))
         self.assertEqual(1, build.count("$env:TARGET_PACKAGE_VERIFY_TASK"))
-        self.assertRegex(check, r"(?m)^  check:\n    name: check$")
-        self.assertIn("needs: [catalog, targets, tooling]", check)
-        for workflow in (build, check):
-            self.assertIn("if: always()", workflow)
-            self.assertIn("-ne 'success'", workflow)
-        for workflow in (build, check):
-            run_bodies = _run_bodies(workflow.splitlines())
-            self.assertEqual([], [body for body in run_bodies if "${{" in body])
+        self.assertIn('tools\\rtx.bat" check --tests', build)
+        for gate, dependency in (("build", "packages"), ("check", "tooling")):
+            job = "\n".join(_job(gate, BUILD))
+            self.assertIn(f"name: {gate}", job)
+            self.assertIn(f"needs: [catalog, targets, {dependency}]", job)
+            self.assertIn("if: always()", job)
+            self.assertIn("-ne 'success'", job)
+        self.assertEqual([], [body for body in _run_bodies(_lines(BUILD)) if "${{" in body])
 
     def test_validator_uses_the_authoritative_keyed_manifest(self):
         validator = VALIDATOR.read_text(encoding="utf-8")
@@ -220,6 +213,19 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^          path: build/release-assets/\*$")
         self.assertRegex(text, r"(?m)^          if-no-files-found: error$")
         self.assertRegex(text, r"(?m)^          compression-level: 0$")
+
+    def test_only_the_release_build_saves_verified_bridge_symbols(self):
+        packages = "\n".join(_job("packages", BUILD))
+        release = "\n".join(_job("build"))
+        verify = "run: ./.github/scripts/verify-bridge-symbols.ps1"
+
+        self.assertIn(verify, packages)
+        self.assertNotIn("actions/upload-artifact", BUILD.read_text(encoding="utf-8"))
+        self.assertLess(release.index("stageReleaseAssets"), release.index(verify))
+        self.assertLess(release.index(verify), release.index("name: minecraft-bridge-release"))
+        for extension in ("dll", "pdb"):
+            self.assertIn(f"build/native/*/remixbridge.{extension}", release)
+        self.assertNotIn("minecraft-bridge-release", "\n".join(_job("draft")))
 
     def test_the_release_identity_comes_from_the_project_manifest(self):
         build = "\n".join(_job("build"))

@@ -86,13 +86,12 @@ set "OUT_DIR=%~dp0..\..\build\native\%OUT_ARCH%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 
 echo Compiling remixbridge.dll for %OUT_ARCH% ...
-cl /nologo /O2 /Zi /LD /EHsc /std:c++17 ^
+cl /nologo /O2 /Z7 /LD /EHsc /std:c++17 ^
    /I"%JAVA_HOME%\include" /I"%JAVA_HOME%\include\win32" /I"%REMIX_INCLUDE%" ^
    "%~dp0remixbridge.cpp" "%~dp0water_normals.cpp" ^
    /Fe"%OUT_DIR%\remixbridge.dll" ^
    /Fo"%OUT_DIR%\\" ^
-   /Fd"%OUT_DIR%\remixbridge.pdb" ^
-   /link /nologo /DEBUG dbghelp.lib
+   /link /nologo /DEBUG:FULL /PDB:"%OUT_DIR%\remixbridge.pdb" dbghelp.lib
 
 if errorlevel 1 (
     echo ERROR: Compilation failed.

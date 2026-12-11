@@ -192,9 +192,10 @@ the minimum version.
 Follow [Contributing](../CONTRIBUTING.md) for change submission and review.
 Before publishing a change, run `tools\rtx.bat check --tests` with
 `PUBLIC_COMMIT_RANGE=main..HEAD` to include the added commit messages in the
-boundary check. The GitHub `check` workflow uses this command; `build`
-builds, tests, packages, and verifies every target declared by the project
-catalog using its declared Java version. Neither workflow runs GPU benchmarks.
+boundary check. The tooling job in the [build workflow](../.github/workflows/build.yml)
+runs this command. The same workflow builds, tests, packages, and verifies
+every target declared by the project catalog using its declared Java version.
+Run GPU benchmarks locally.
 
 A change that depends on a runtime API must wait until the package implementing
 it is published. The repository-root

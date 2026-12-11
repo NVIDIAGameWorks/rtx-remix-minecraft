@@ -86,6 +86,8 @@ jobs:
             $env:TARGET_PACKAGE_VERIFY_TASK `
             "-PmcVersion=$env:TARGET_MINECRAFT_VERSION" "-Ploader=$env:TARGET_LOADER"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify bridge symbol pairs
+        run: ./.github/scripts/verify-bridge-symbols.ps1
 
   build:
     name: build
@@ -103,5 +105,40 @@ jobs:
               $env:TARGETS_RESULT -ne 'success' -or
               $env:PACKAGES_RESULT -ne 'success') {
             Write-Error "Build prerequisites failed: catalog=$env:CATALOG_RESULT targets=$env:TARGETS_RESULT packages=$env:PACKAGES_RESULT"
+            exit 1
+          }
+
+  tooling:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.13.0"
+          enable-cache: false
+      - name: Check tooling and public boundary
+        env:
+          PUBLIC_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: '& "$env:GITHUB_WORKSPACE\tools\rtx.bat" check --tests'
+
+  check:
+    name: check
+    if: always()
+    needs: [catalog, targets, tooling]
+    runs-on: windows-latest
+    steps:
+      - name: Require every check
+        env:
+          CATALOG_RESULT: ${{ needs.catalog.result }}
+          TARGETS_RESULT: ${{ needs.targets.result }}
+          TOOLING_RESULT: ${{ needs.tooling.result }}
+        run: |
+          if ($env:CATALOG_RESULT -ne 'success' -or
+              $env:TARGETS_RESULT -ne 'success' -or
+              $env:TOOLING_RESULT -ne 'success') {
+            Write-Error "Check prerequisites failed: catalog=$env:CATALOG_RESULT targets=$env:TARGETS_RESULT tooling=$env:TOOLING_RESULT"
             exit 1
           }

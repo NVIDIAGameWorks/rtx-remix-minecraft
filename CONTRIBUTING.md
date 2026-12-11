@@ -449,24 +449,25 @@ with the code, since the squashed commit is composed from them.
 Every commit needs a `Signed-off-by` trailer. See
 [Developer Certificate of Origin](#developer-certificate-of-origin) below.
 
-Pull requests and pushes run manifest-derived workflows on GitHub-hosted Windows
-runners. [`check`](.github/workflows/check.yml) installs uv and runs
-`tools\rtx.bat check --tests`: Ruff formatting and lint, ty, the Python tests,
-and the public-boundary gate. On a pull request it also scans the commit
-messages from the base SHA to the head SHA.
-[`build`](.github/workflows/build.yml) validates `project-state.json`, then
-builds, tests, packages, and verifies every declared
-Minecraft-version/loader target, including its universal dual-architecture
-artifact. Each compiles the shared `renderer-core/` and its version-specific
-Minecraft integration through a thin adapter.
-Both workflows use read-only repository permissions and no secrets, including
-for fork pull requests. The builds fetch the pinned runtime from public
-Packman, so they need no credentials; never add private ones to a workflow.
+Pull requests and pushes to `main` run the [build workflow](.github/workflows/build.yml)
+on GitHub-hosted Windows runners. It validates `project-state.json` and runs
+the build and tests for every declared Minecraft version and loader once.
+The `build` and `check` status checks share those results.
 
-Neither workflow launches Minecraft, measures GPU performance, or produces a
-release archive. Run `releaseArchive` locally when validating packaging; the
-[`release`](.github/workflows/release.yml) workflow, described under
-[Releases](#releases), runs only when a maintainer starts it.
+For `build`, CI also packages and verifies each loader's universal
+dual-architecture JAR. Each packaging job checks that the win64 and ARM64
+bridge DLLs match their respective PDBs.
+
+For `check`, the tooling job installs uv and runs `tools\rtx.bat check --tests`
+for Ruff formatting and lint, ty, the Python tests, and the public-boundary
+gate. On a pull request it also scans the added commit messages.
+
+The workflow uses read-only repository permissions and no secrets, including
+for fork pull requests. The builds fetch the pinned runtime from public
+Packman, so they need no credentials. Never add private ones to a workflow.
+Run `releaseArchive` locally when validating release packaging. A maintainer starts the separate
+[`release`](.github/workflows/release.yml) workflow described under
+[Releases](#releases).
 Benchmarks are a developer tool, not a public pull request or post-merge gate:
 measure a performance change locally and put the numbers, workload, and visual
 checks in the description. Do not depend on access to additional CI services
@@ -484,7 +485,9 @@ A maintainer releases by raising the authoritative version in
 `project-state.json`, merging that, and running the
 [`release`](.github/workflows/release.yml) workflow from the Actions tab. It
 builds the selected Minecraft target's manifest-derived release assets with
-`stageReleaseAssets` on a GitHub-hosted runner. The default target uses
+`stageReleaseAssets` on a GitHub-hosted runner. The same job verifies and
+uploads its win64 and ARM64 `remixbridge.dll` and `remixbridge.pdb` pairs as
+the `minecraft-bridge-release` Actions artifact. The default target uses
 `v<mod-version>`; another target uses
 `mc/<minecraft-version>/v<mod-version>` so versions can ship independently.
 Tags are immutable, and existing published tag names are never rewritten.
