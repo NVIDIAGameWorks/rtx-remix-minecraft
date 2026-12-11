@@ -24,7 +24,7 @@ renderer is not initialized, run `/rtx status` first.
 | `/rtx particles` | Toggle path-traced particles |
 | `/rtx sky` | Toggle the path-traced sky |
 | `/rtx heldlights` | Put out or relight all lights held by the local player, like Toggle Held Lights (default `G`) |
-| `/rtx heldlights underwater` | Toggle whether held open flames stay lit when the holder's eyes are under water; they go out by default. The same switch as Underwater Flames on the Lighting settings page, where a change is saved |
+| `/rtx heldlights underwater` | Toggle whether held open flames stay lit when the holder's eyes are under water; they go out by default. The same switch as Underwater Torches on the Lighting settings page, where a change is saved |
 
 The capture toggles are diagnostic. Turning one off tells you which part of the
 scene a problem belongs to, which is useful in a bug report.
@@ -169,7 +169,7 @@ Set bindings for the named actions in Options, Controls, under RTX Remix.
 Toggle Held Lights affects only your client: nothing is sent to the server, so
 what other players hold stays lit whatever you press. By default, an open flame
 goes out while any holder's head is under water and returns on surfacing;
-Underwater Flames on the Lighting settings page keeps it burning.
+Underwater Torches on the Lighting settings page keeps it burning.
 `R` is only intercepted while a recording is armed or running, and `=` and `-`
 only while one is running. None is intercepted while a menu is open.
 

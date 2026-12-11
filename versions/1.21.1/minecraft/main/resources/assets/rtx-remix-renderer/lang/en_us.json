@@ -109,8 +109,8 @@
   "rtxremix.setting.blockLights.candles": "Candles",
   "rtxremix.setting.blockLights.candleCakes": "Candle Cakes",
   "rtxremix.setting.blockLights.multiplier.tip": "Multiplies this block light's normal brightness. Off disables it; 1.00\u00d7 keeps the intended brightness. Changes apply when you leave this screen and rebuild loaded terrain once.",
-  "rtxremix.setting.heldLights.underwaterFlames": "Underwater Flames",
-  "rtxremix.setting.heldLights.underwaterFlames.tip": "Keeps a held torch or other open flame burning while its holder's eyes are under water. When off, water puts the flame out until the holder surfaces.",
+  "rtxremix.setting.heldLights.underwaterFlames": "Underwater Torches",
+  "rtxremix.setting.heldLights.underwaterFlames.tip": "When off, held torches go out when you dive underwater, since fire can't breathe. Bring a lantern instead!",
 
   "rtxremix.setting.materials.terrainEmission": "Block Glow Intensity",
   "rtxremix.setting.materials.terrainEmission.tip": "Multiplies the light emitted by glowing block surfaces. Off disables their glow; 1.00\u00d7 keeps the intended brightness. This does not change block lights such as torches.",
