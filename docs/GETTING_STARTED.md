@@ -387,12 +387,13 @@ See [Configuration](../tools/README.md#configuration).
 Pull requests and pushes to `main` run the Windows
 [build workflow](../.github/workflows/build.yml). The `build` and `check`
 status checks share the per-target builds and tests. The former also covers
-package verification and uploads the native bridge symbols. The latter
+package verification and checks that each bridge DLL matches its PDB. The latter
 includes `tools\rtx.bat check --tests` and scans added commit messages on
 pull requests. CI uses read-only repository permissions and no secrets.
 Run GPU benchmarks and launch checks locally when relevant. The
 [`release`](../.github/workflows/release.yml) workflow builds the
-manifest-derived release files and runs only when a maintainer starts it; see
+manifest-derived release files and saves their bridge DLLs and PDBs as the
+`minecraft-bridge-release` Actions artifact. A maintainer starts it manually. See
 [Releases](../CONTRIBUTING.md#releases). Runtime fetching has the publication
 prerequisite described in [Get A Runtime](#get-a-runtime).
 

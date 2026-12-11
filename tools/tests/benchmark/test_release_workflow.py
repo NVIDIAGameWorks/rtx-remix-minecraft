@@ -102,7 +102,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         release = {match["action"]: match["sha"] for match in _uses(_lines(RELEASE))}
         build = {match["action"]: match["sha"] for match in _uses(_lines(BUILD))}
 
-        for action in ("actions/checkout", "actions/setup-java", "actions/upload-artifact"):
+        for action in ("actions/checkout", "actions/setup-java"):
             self.assertEqual(build[action], release[action], action)
 
     def test_ci_uses_the_manifest_target_matrix_on_main(self):
@@ -213,6 +213,19 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^          path: build/release-assets/\*$")
         self.assertRegex(text, r"(?m)^          if-no-files-found: error$")
         self.assertRegex(text, r"(?m)^          compression-level: 0$")
+
+    def test_only_the_release_build_saves_verified_bridge_symbols(self):
+        packages = "\n".join(_job("packages", BUILD))
+        release = "\n".join(_job("build"))
+        verify = "run: ./.github/scripts/verify-bridge-symbols.ps1"
+
+        self.assertIn(verify, packages)
+        self.assertNotIn("actions/upload-artifact", BUILD.read_text(encoding="utf-8"))
+        self.assertLess(release.index("stageReleaseAssets"), release.index(verify))
+        self.assertLess(release.index(verify), release.index("name: minecraft-bridge-release"))
+        for extension in ("dll", "pdb"):
+            self.assertIn(f"build/native/*/remixbridge.{extension}", release)
+        self.assertNotIn("minecraft-bridge-release", "\n".join(_job("draft")))
 
     def test_the_release_identity_comes_from_the_project_manifest(self):
         build = "\n".join(_job("build"))

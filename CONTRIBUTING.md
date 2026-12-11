@@ -455,9 +455,8 @@ the build and tests for every declared Minecraft version and loader once.
 The `build` and `check` status checks share those results.
 
 For `build`, CI also packages and verifies each loader's universal
-dual-architecture JAR. The default version and loader upload the matching
-`remixbridge.dll` and `remixbridge.pdb` for win64 and ARM64 as one
-`minecraft-bridge-release` Actions artifact.
+dual-architecture JAR. Each packaging job checks that the win64 and ARM64
+bridge DLLs match their respective PDBs.
 
 For `check`, the tooling job installs uv and runs `tools\rtx.bat check --tests`
 for Ruff formatting and lint, ty, the Python tests, and the public-boundary
@@ -465,8 +464,8 @@ gate. On a pull request it also scans the added commit messages.
 
 The workflow uses read-only repository permissions and no secrets, including
 for fork pull requests. The builds fetch the pinned runtime from public
-Packman, so they need no credentials. Run `releaseArchive` locally when
-validating release packaging. A maintainer starts the separate
+Packman, so they need no credentials. Never add private ones to a workflow.
+Run `releaseArchive` locally when validating release packaging. A maintainer starts the separate
 [`release`](.github/workflows/release.yml) workflow described under
 [Releases](#releases).
 Benchmarks are a developer tool, not a public pull request or post-merge gate:
@@ -486,7 +485,9 @@ A maintainer releases by raising the authoritative version in
 `project-state.json`, merging that, and running the
 [`release`](.github/workflows/release.yml) workflow from the Actions tab. It
 builds the selected Minecraft target's manifest-derived release assets with
-`stageReleaseAssets` on a GitHub-hosted runner. The default target uses
+`stageReleaseAssets` on a GitHub-hosted runner. The same job verifies and
+uploads its win64 and ARM64 `remixbridge.dll` and `remixbridge.pdb` pairs as
+the `minecraft-bridge-release` Actions artifact. The default target uses
 `v<mod-version>`; another target uses
 `mc/<minecraft-version>/v<mod-version>` so versions can ship independently.
 Tags are immutable, and existing published tag names are never rewritten.

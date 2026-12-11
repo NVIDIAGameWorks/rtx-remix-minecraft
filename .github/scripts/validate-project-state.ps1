@@ -222,7 +222,6 @@ foreach ($versionProperty in $versionProperties) {
         }
         $packageTarget['architecture'] = 'universal'
         $packageTarget['packageVerifyTask'] = "${projectPath}:verifyPackageJarUniversal"
-        $packageTarget['uploadBridgeSymbols'] = ($versionId -ceq $defaultMinecraftVersion -and $loaderId -ceq $defaultLoader)
         $packageTargets += $packageTarget
     }
     if ($normalizedLoaders -cnotcontains $defaultLoader) {

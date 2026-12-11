@@ -87,21 +87,7 @@ jobs:
             "-PmcVersion=$env:TARGET_MINECRAFT_VERSION" "-Ploader=$env:TARGET_LOADER"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify bridge symbol pairs
-        if: matrix.uploadBridgeSymbols
-        run: |
-          foreach ($arch in 'win64', 'arm64') {
-            Get-Item -LiteralPath "build/native/$arch/remixbridge.dll", "build/native/$arch/remixbridge.pdb" -ErrorAction Stop
-          }
-      - name: Upload bridge binaries and symbols
-        if: matrix.uploadBridgeSymbols
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: minecraft-bridge-release
-          path: |
-            build/native/*/remixbridge.dll
-            build/native/*/remixbridge.pdb
-          if-no-files-found: error
-          overwrite: true
+        run: ./.github/scripts/verify-bridge-symbols.ps1
 
   build:
     name: build

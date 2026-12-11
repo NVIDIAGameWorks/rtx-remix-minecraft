@@ -73,6 +73,17 @@ jobs:
           & "$env:GITHUB_WORKSPACE\.github\scripts\validate-project-state.ps1"
           -MinecraftVersion $env:PROJECT_MINECRAFT_VERSION
           -ReleaseAssetsDirectory "$env:GITHUB_WORKSPACE\build\release-assets"
+      - name: Verify bridge symbol pairs
+        run: ./.github/scripts/verify-bridge-symbols.ps1
+      - name: Upload bridge binaries and symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: minecraft-bridge-release
+          path: |
+            build/native/*/remixbridge.dll
+            build/native/*/remixbridge.pdb
+          if-no-files-found: error
+          overwrite: true
       # The JAR and the zips are already compressed, so storing them as they
       # are saves runner time.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
