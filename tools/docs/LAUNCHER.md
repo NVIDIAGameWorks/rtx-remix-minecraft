@@ -121,10 +121,10 @@ settings in `render.modSettings`; see
 The dashboard shows SDK **variant** (`release` or `tracy`) and SDK **source**
 (Packman or a local dxvk build) separately. A `.local-sdk-source` snapshot at
 `remix-runtime/<arch>/` serves both variant requests. A `tracy` request requires
-the instrumentation symbol checked by `runner.sdk_has_tracy`; it does not fetch
-over a local override. A `release` request does not strip instrumentation from
-a locally built Tracy DLL. Compare actual runtime build/variant identity, not
-only the selected label.
+the instrumentation symbol checked by `runner.sdk_has_tracy`, in `d3d9.dll` or
+the `usdg.dll` beside it; it does not fetch over a local override. A `release`
+request does not strip instrumentation from a locally built Tracy DLL. Compare
+actual runtime build/variant identity, not only the selected label.
 
 Local staging copies files; rebuilding the source does not mutate that copy.
 On `run`, `launch`, and `world launch`, `runner.fetch_sdk` checks freshness and,
