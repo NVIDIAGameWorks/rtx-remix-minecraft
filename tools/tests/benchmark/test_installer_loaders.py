@@ -12,6 +12,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from conftest import write_default_version_release_state
 
 from rtx_tools import loader_registry
 from rtx_tools.benchmark import util
@@ -165,7 +166,7 @@ def run_harness(tmp_path: Path, *arguments: str, env: dict[str, str] | None = No
 
 
 def write_preflight_release(root: Path, *, texture_name: str = "runtime-texture.dds") -> tuple[str, Path]:
-    shutil.copy2(util.PROJECT_DIR / "project-state.json", root / "project-state.json")
+    write_default_version_release_state(root / "project-state.json")
     component = root / "components" / "fabric" / "rtx-remix-renderer-fabric-thin.jar"
     component.parent.mkdir(parents=True)
     with zipfile.ZipFile(component, "w") as archive:
@@ -244,7 +245,7 @@ def test_uninstall_removes_legacy_water_normals_but_preserves_other_textures(tmp
 def test_release_jar_is_selected_from_the_requested_loader_directory(tmp_path: Path):
     root = tmp_path / "release"
     root.mkdir()
-    shutil.copy2(util.PROJECT_DIR / "project-state.json", root / "project-state.json")
+    write_default_version_release_state(root / "project-state.json")
     for loader, name in (
         ("fabric", "rtx-remix-renderer-fabric.jar"),
         ("forge", "rtx-remix-renderer-forge-all.jar"),
@@ -290,7 +291,7 @@ def test_mod_install_preflight_reports_a_missing_host_runtime_file(tmp_path: Pat
 def test_installer_assembles_one_host_runtime_into_the_selected_loader_jar(tmp_path: Path):
     root = tmp_path / "release"
     root.mkdir()
-    shutil.copy2(util.PROJECT_DIR / "project-state.json", root / "project-state.json")
+    write_default_version_release_state(root / "project-state.json")
     shutil.copy2(util.PROJECT_DIR / "packaging" / "migrate_resource_packs.ps1", root)
     component = root / "components" / "fabric" / "rtx-remix-renderer-0.1.1-mc1.21.1-fabric-thin.jar"
     component.parent.mkdir(parents=True)
@@ -342,7 +343,7 @@ def test_installer_assembles_one_host_runtime_into_the_selected_loader_jar(tmp_p
 def test_installer_reports_a_self_contained_jar_for_the_wrong_architecture(tmp_path: Path):
     root = tmp_path / "release"
     root.mkdir()
-    shutil.copy2(util.PROJECT_DIR / "project-state.json", root / "project-state.json")
+    write_default_version_release_state(root / "project-state.json")
     shutil.copy2(util.PROJECT_DIR / "packaging" / "migrate_resource_packs.ps1", root)
     windows_arch = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")
     host_arch = "arm64" if windows_arch.lower() == "arm64" else "win64"
@@ -892,7 +893,7 @@ def test_unattended_mode_requires_an_explicit_minecraft_version():
         check=False,
     )
     assert result.returncode == 2
-    assert f"-MinecraftVersion {MC_VERSION} is required" in result.stderr
+    assert f"-MinecraftVersion {'|'.join(PROJECT_STATE.available_versions)} is required" in result.stderr
 
 
 def test_only_versions_with_staged_mods_are_available(tmp_path: Path):

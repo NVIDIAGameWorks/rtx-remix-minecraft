@@ -11,13 +11,13 @@ made, because only the mod's steps prepare a launcher."""
 import json
 import os
 import re
-import shutil
 import subprocess
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from conftest import write_default_version_release_state
 
 from rtx_tools.benchmark import util
 
@@ -212,7 +212,7 @@ def dist(tmp_path: Path) -> Path:
     with zipfile.ZipFile(path / "components" / "fabric" / JAR, "w") as archive:
         for arch in ("win64", "arm64"):
             archive.writestr(f"native/remix-sdk-{arch}/d3d9.dll", b"runtime")
-    shutil.copy2(util.PROJECT_DIR / "project-state.json", path / "project-state.json")
+    write_default_version_release_state(path / "project-state.json")
     (path / "resourcepacks" / PACK).write_bytes(PACK_BYTES)
     write_zip(path / "saves" / WORLD_ZIP, {f"{WORLD}/level.dat": b"level"})
     return path
