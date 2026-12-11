@@ -7,6 +7,7 @@ package com.nvidia.rtxremix.minecraft.terrain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.core.terrain.TerrainMaterialSet;
 import com.nvidia.rtxremix.minecraft.RenderOrigin;
@@ -133,7 +134,7 @@ class ChunkManagerLightCullDistanceTest {
     }
 
     private static ChunkManager manager() {
-        return new ChunkManager(new TestHost(), new RenderOrigin());
+        return new ChunkManager(new TestHost(), new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS));
     }
 
     private static final class TestHost implements ChunkManager.Host {

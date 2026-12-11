@@ -18,6 +18,7 @@ import com.nvidia.rtxremix.CameraInfo;
 import com.nvidia.rtxremix.CameraInfoParameterizedEXT;
 import com.nvidia.rtxremix.CameraType;
 import com.nvidia.rtxremix.RemixAPI;
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.RemixException;
 import com.nvidia.rtxremix.StartupInfo;
 import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
@@ -132,7 +133,7 @@ public class RemixRenderer {
     private final HostGraphicsIntegration graphicsIntegration;
     private int presentedFrames = 0;
 
-    private final RenderOrigin renderOrigin = new RenderOrigin();
+    private final RenderOrigin renderOrigin = new RenderOrigin(this::moveRemixWorldOrigin);
 
     // Non-owning construction and hot-path aliases. RendererScene becomes the
     // sole lifecycle owner after initialization; direct references here keep
@@ -592,23 +593,22 @@ public class RemixRenderer {
         }
     }
 
-    /**
-     * Moves the render origin for a new world or after a camera jump. Retained terrain
-     * and its lights hold positions relative to the old origin, so a jump recaptures
-     * terrain. A jump longer than the view distance replaces the visible terrain anyway.
-     */
+    /** Moves the render origin toward the camera before anything of the frame is submitted. */
     private void updateRenderOrigin() {
         Minecraft client = Minecraft.getInstance();
         if (client.level == null || client.gameRenderer == null) return;
 
         Vec3 camera = client.gameRenderer.getMainCamera().getPosition();
-        RenderOrigin.Move move = renderOrigin.update(
-                client.level, camera.x, camera.y, camera.z, ClientViewDistance.blocks());
-        if (move == RenderOrigin.Move.TELEPORT) {
-            // With world rendering off nothing recaptures, but hidden terrain must not survive the move either.
-            if (!MinecraftRuntime.rebuildLoadedTerrain()) {
-                chunkManager.clear();
-            }
+        renderOrigin.update(client.level, camera.x, camera.y, camera.z);
+    }
+
+    /** Returns the Remix error code; {@link RenderOrigin} logs a refusal. */
+    private int moveRemixWorldOrigin(double x, double y, double z) {
+        try {
+            remixApi.setWorldOrigin(x, y, z);
+            return ErrorCode.SUCCESS;
+        } catch (RemixException e) {
+            return e.getErrorCode();
         }
     }
 

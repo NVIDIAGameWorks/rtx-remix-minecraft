@@ -1426,6 +1426,19 @@ Java_com_nvidia_rtxremix_RemixBridge_setCameraMediumMaterial(JNIEnv*, jclass, jl
     return (jint)remixCall([&] { return g_remix.SetCameraMediumMaterial(&info); });
 }
 
+JNIEXPORT jint JNICALL
+Java_com_nvidia_rtxremix_RemixBridge_setWorldOrigin(JNIEnv*, jclass, jdouble x, jdouble y, jdouble z)
+{
+    if (!g_inited || !g_remix.SetWorldOrigin) return REMIXAPI_ERROR_CODE_NOT_INITIALIZED;
+
+    remixapi_WorldOriginInfo info = remixapi_WorldOriginInfo_init();
+    info.origin.x = x;
+    info.origin.y = y;
+    info.origin.z = z;
+
+    return (jint)remixCall([&] { return g_remix.SetWorldOrigin(&info); });
+}
+
 // ─── instances ───────────────────────────────────────────────────────────
 
 static void fillInstanceInfo(JNIEnv* env, remixapi_InstanceInfo& info,

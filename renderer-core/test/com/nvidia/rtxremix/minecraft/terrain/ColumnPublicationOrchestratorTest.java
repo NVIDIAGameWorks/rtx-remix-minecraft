@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.terrain;
 
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.InstanceCategoryBit;
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.Transform;
@@ -110,8 +111,8 @@ class ColumnPublicationOrchestratorTest {
     @Test
     void pagesAreSubmittedRelativeToTheRenderOriginAtEachSubmit() throws Exception {
         Object world = new Object();
-        RenderOrigin origin = new RenderOrigin();
-        origin.update(world, 30_000_000.0, 300.0, -30_000_000.0, 64.0);
+        RenderOrigin origin = new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS);
+        origin.update(world, 30_000_000.0, 300.0, -30_000_000.0);
         ColumnPublicationOrchestrator manager =
                 new ColumnPublicationOrchestrator(new TerrainState(128), origin);
         TrackingInstance instance = new TrackingInstance(false);
@@ -126,7 +127,7 @@ class ColumnPublicationOrchestratorTest {
                     new Class<?>[]{nested("MeshInstallCursor"), RemixAPI.class}, cursor, null));
             assertArrayEquals(new float[]{-112f, -512f, 112f}, instance.submittedTranslation);
 
-            origin.update(world, 30_000_600.0, 300.0, -30_000_000.0, 64.0);
+            origin.update(world, 30_000_700.0, 300.0, -30_000_000.0);
             assertTrue(rollbackOne(manager, cursor));
             assertArrayEquals(new float[]{-624f, -512f, 112f}, instance.submittedTranslation,
                     "A resubmitted page must follow the origin current at the submit");
@@ -394,7 +395,7 @@ class ColumnPublicationOrchestratorTest {
     }
 
     private static ColumnPublicationOrchestrator manager() {
-        return new ColumnPublicationOrchestrator(new TerrainState(128), new RenderOrigin());
+        return new ColumnPublicationOrchestrator(new TerrainState(128), new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS));
     }
 
     private static TerrainState terrain(ColumnPublicationOrchestrator manager) throws Exception {

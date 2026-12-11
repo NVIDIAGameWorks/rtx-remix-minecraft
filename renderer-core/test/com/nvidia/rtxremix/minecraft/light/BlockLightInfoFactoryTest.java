@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.light;
 
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.Float3D;
 import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import org.junit.jupiter.api.Test;
@@ -14,9 +15,9 @@ class BlockLightInfoFactoryTest {
 
     @Test
     void aFarBlockLightIsSubmittedRelativeToTheRenderOriginWithItsSubBlockOffset() {
-        RenderOrigin origin = new RenderOrigin();
+        RenderOrigin origin = new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS);
         // The origin snaps to (30,000,128, 512, -30,000,128).
-        origin.update(new Object(), 30_000_000.0, 300.0, -30_000_000.0, 64.0);
+        origin.update(new Object(), 30_000_000.0, 300.0, -30_000_000.0);
         LightEntry torch = LightEntry.sphere(null, 14, 0,
                 30_000_016.5, 64.75, -30_000_016.5,
                 0.1f, null, null, LightEntry.defaultVolumetricRadianceScale());

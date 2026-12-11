@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.terrain;
 
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.asset.RemixLight;
 import org.junit.jupiter.api.Test;
@@ -127,7 +128,7 @@ class TerrainLightReconcilerTest {
     private static TerrainLightReconciler reconciler(TerrainState terrain) {
         return new TerrainLightReconciler(
                 terrain,
-                new RenderOrigin(),
+                new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS),
                 new TerrainLightReconciler.Resolver() {
                     @Override
                     public TerrainLightReconciler.Radiance radiance(

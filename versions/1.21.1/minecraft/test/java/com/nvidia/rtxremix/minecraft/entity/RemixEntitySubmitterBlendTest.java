@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.entity;
 
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.InstanceInfoBlendEXT;
 import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.texture.BlockTextureManager;
@@ -55,7 +56,7 @@ class RemixEntitySubmitterBlendTest {
                 null,
                 EntityTestAdapters.NO_TEXTURES,
                 EntityTestAdapters.NO_PLATFORM,
-                new RenderOrigin());
+                new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS));
     }
 
     @AfterEach

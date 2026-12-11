@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft;
 
+import com.nvidia.rtxremix.ErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,11 +17,12 @@ import org.slf4j.LoggerFactory;
  * stay small wherever the camera is.
  *
  * <p>The origin lies on a {@link #GRID}-block grid, so subtracting it from a block
- * coordinate is exact. It moves only when nothing it positioned survives the move:
- * when a world is first rendered, whose scene starts empty, and after the camera
- * jumps further than the view distance, which the renderer answers with a terrain
- * recapture. Everything else is resubmitted every frame or whenever its transform
- * changes.
+ * coordinate is exact. It follows the camera once the camera is more than one grid
+ * step away on any axis. Each move goes through the runtime's {@code SetWorldOrigin},
+ * which moves the retained instances, lights and history submitted before it, so
+ * nothing is resubmitted. A move must therefore happen before anything of the frame
+ * is submitted. If the runtime refuses a move, the origin stays where it is for the
+ * rest of the session.
  *
  * <p>Render thread only. Work prepared on another thread copies the coordinates it used.
  */
@@ -34,65 +36,71 @@ public final class RenderOrigin {
     private static final boolean ENABLED =
             Boolean.parseBoolean(System.getProperty("rtxremix.renderOrigin", "true"));
 
-    /** What an {@link #update} did to the origin. */
-    public enum Move {
-        /** The origin stayed where it was. */
-        NONE,
-        /** A world was rendered for the first time, and the origin was chosen for it. */
-        NEW_WORLD,
-        /** The camera jumped into another grid cell, and the origin followed it. */
-        TELEPORT,
+    /** Moves the runtime's world origin. */
+    @FunctionalInterface
+    public interface Mover {
+        /**
+         * Moves the runtime's world origin to the given coordinates and returns the Remix
+         * {@link ErrorCode}: {@link ErrorCode#SUCCESS}, or why the runtime refused. The caller
+         * logs a refusal, so the mover does not.
+         */
+        int move(double x, double y, double z);
     }
 
-    private final boolean enabled;
+    private final Mover mover;
+    private boolean enabled;
     private Object world;
     private double x;
     private double y;
     private double z;
-    private double lastCameraX;
-    private double lastCameraY;
-    private double lastCameraZ;
 
-    public RenderOrigin() {
-        this(ENABLED);
+    public RenderOrigin(Mover mover) {
+        this(mover, ENABLED);
     }
 
     /** With {@code enabled} false the origin stays at the world's zero. */
-    RenderOrigin(boolean enabled) {
+    RenderOrigin(Mover mover, boolean enabled) {
+        this.mover = mover;
         this.enabled = enabled;
     }
 
     /**
-     * Updates the origin for a frame, before anything of that frame is submitted.
+     * Moves the origin to the camera's grid point when a world is first rendered or the
+     * camera has left the origin's neighbourhood. Call before anything of the frame is
+     * submitted.
      *
      * @param world the world being rendered, compared by identity
-     * @param teleportDistance the camera movement in one frame, in blocks, that counts
-     *        as a jump rather than travel
-     * @return how the origin moved; on {@link Move#TELEPORT} the caller recaptures
-     *         everything that holds a position relative to the old origin
+     * @return whether the origin moved
      */
-    public Move update(Object world, double cameraX, double cameraY, double cameraZ, double teleportDistance) {
-        Move move = Move.NONE;
-        if (world != this.world) {
-            move = Move.NEW_WORLD;
-        } else if (jumped(cameraX, cameraY, cameraZ, teleportDistance)
-                && !inCell(cameraX, cameraY, cameraZ)) {
-            move = Move.TELEPORT;
-        }
+    public boolean update(Object world, double cameraX, double cameraY, double cameraZ) {
+        boolean newWorld = world != this.world;
         this.world = world;
-        lastCameraX = cameraX;
-        lastCameraY = cameraY;
-        lastCameraZ = cameraZ;
-        if (move != Move.NONE && enabled) {
-            x = snap(cameraX);
-            y = snap(cameraY);
-            z = snap(cameraZ);
-            LOGGER.info("Render origin set to ({}, {}, {}) after {}", (long) x, (long) y, (long) z, move);
+        if (!enabled || !newWorld && near(cameraX, cameraY, cameraZ)) {
+            return false;
         }
-        return move;
+        double newX = snap(cameraX);
+        double newY = snap(cameraY);
+        double newZ = snap(cameraZ);
+        if (newX == x && newY == y && newZ == z) {
+            return false;
+        }
+        int result = mover.move(newX, newY, newZ);
+        if (result != ErrorCode.SUCCESS) {
+            LOGGER.error("Remix refused to move the world origin to ({}, {}, {}): {}; "
+                            + "positions stay relative to ({}, {}, {}) for the rest of the session",
+                    (long) newX, (long) newY, (long) newZ, ErrorCode.toString(result),
+                    (long) x, (long) y, (long) z);
+            enabled = false;
+            return false;
+        }
+        x = newX;
+        y = newY;
+        z = newZ;
+        LOGGER.info("Render origin moved to ({}, {}, {})", (long) x, (long) y, (long) z);
+        return true;
     }
 
-    /** Forgets the world, so the next one rendered chooses a new origin. */
+    /** Forgets the world, so the next one rendered places the origin at its camera. */
     public void reset() {
         world = null;
     }
@@ -129,15 +137,9 @@ public final class RenderOrigin {
         return Math.floor(coordinate / GRID + 0.5) * GRID;
     }
 
-    private boolean jumped(double cameraX, double cameraY, double cameraZ, double teleportDistance) {
-        double dx = cameraX - lastCameraX;
-        double dy = cameraY - lastCameraY;
-        double dz = cameraZ - lastCameraZ;
-        return dx * dx + dy * dy + dz * dz > teleportDistance * teleportDistance;
-    }
-
-    private boolean inCell(double cameraX, double cameraY, double cameraZ) {
-        return !enabled
-                || snap(cameraX) == x && snap(cameraY) == y && snap(cameraZ) == z;
+    private boolean near(double cameraX, double cameraY, double cameraZ) {
+        return Math.abs(cameraX - x) <= GRID
+                && Math.abs(cameraY - y) <= GRID
+                && Math.abs(cameraZ - z) <= GRID;
     }
 }

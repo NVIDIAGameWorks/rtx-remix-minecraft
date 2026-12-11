@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.entity;
 
+import com.nvidia.rtxremix.ErrorCode;
 import com.nvidia.rtxremix.Transform;
 import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import net.minecraft.world.phys.Vec3;
@@ -15,14 +16,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RemixFirstPersonPassTest {
 
-    private static final double VIEW_DISTANCE = 12 * 16;
     /** A million blocks out, where a float steps by 6 cm. */
     private static final Vec3 FAR_CAMERA = new Vec3(1_000_000.3, 70.2, -1_000_000.3);
     private static final double PRECISION = 1.0e-4;
 
     private static RenderOrigin originAt(Vec3 camera) {
-        RenderOrigin origin = new RenderOrigin();
-        origin.update(new Object(), camera.x, camera.y, camera.z, VIEW_DISTANCE);
+        RenderOrigin origin = new RenderOrigin((ox, oy, oz) -> ErrorCode.SUCCESS);
+        origin.update(new Object(), camera.x, camera.y, camera.z);
         return origin;
     }
 

@@ -344,6 +344,9 @@ diluting the sampler's candidate pool.
   in double precision before the cast to float. Workers keep world or local
   coordinates and never read the origin; work prepared off the render thread
   copies the origin it used (`RenderOrigin`, `RemixParticleRenderer`).
+- The render origin moves only in `RemixRenderer.beginWorldRenderFrame`, before
+  anything of the frame is submitted, because the runtime's `SetWorldOrigin`
+  moves everything submitted before the call and nothing after it.
 - A prepared particle payload holds one frame's vertices, relative to the
   render origin it was prepared with, and a live bucket, so every path that
   suspends or tears down rendering discards it rather than
