@@ -36,10 +36,17 @@ public final class StructType {
     public static final int INSTANCE_INFO_PARTICLE_SYSTEM_EXT = 25;
     public static final int INSTANCE_INFO_GPU_INSTANCING_EXT = 26;
     public static final int CAMERA_MEDIUM_INFO = 27;
-    public static final int TEXTURE_FROM_MEMORY_INFO = 28;
-    public static final int TEXTURE_PATCH_INFO = 29;
-    public static final int SUBMIT_INFO = 30;
-    public static final int CONFIG_VARIABLE_RESOLVED_INFO = 31;
+    public static final int INSTANCE_INFO_PARTICLE_OBJECT_PICKING_EXT = 28;
+    public static final int INSTANCE_INFO_PARTICLE_SPAWN_DISTRIBUTION_EXT = 29;
+    public static final int WATER_SIM_INFO = 30;
+    public static final int WATER_DISTURBANCE_INFO = 31;
+    public static final int INSTANCE_INFO_PARTICLE_SCREEN_SIZE_EXT = 32;
+    public static final int INSTANCE_INFO_PARTICLE_SPAWN_MASK_EXT = 33;
+    public static final int TEXTURE_FROM_MEMORY_INFO = 34;
+    public static final int TEXTURE_PATCH_INFO = 35;
+    public static final int SUBMIT_INFO = 36;
+    public static final int CONFIG_VARIABLE_RESOLVED_INFO = 37;
+    public static final int WORLD_ORIGIN_INFO = 38;
 
     private StructType() {}
 }

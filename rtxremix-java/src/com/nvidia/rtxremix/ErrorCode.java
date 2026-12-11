@@ -22,6 +22,7 @@ public final class ErrorCode {
     public static final int NOT_INITIALIZED = 11;
     public static final int INDEX_OUT_OF_RANGE = 12;
     public static final int BUFFER_TOO_SMALL = 13;
+    public static final int NOT_SUPPORTED = 14;
 
     // HRESULT error codes
     public static final int HRESULT_NO_REQUIRED_GPU_FEATURES = 0x88960001;
@@ -52,6 +53,7 @@ public final class ErrorCode {
             case NOT_INITIALIZED: return "NOT_INITIALIZED";
             case INDEX_OUT_OF_RANGE: return "INDEX_OUT_OF_RANGE";
             case BUFFER_TOO_SMALL: return "BUFFER_TOO_SMALL";
+            case NOT_SUPPORTED: return "NOT_SUPPORTED";
             case HRESULT_NO_REQUIRED_GPU_FEATURES: return "NO_REQUIRED_GPU_FEATURES";
             case HRESULT_DRIVER_VERSION_BELOW_MINIMUM: return "DRIVER_VERSION_BELOW_MINIMUM";
             case HRESULT_DXVK_INSTANCE_EXTENSION_FAIL: return "DXVK_INSTANCE_EXTENSION_FAIL";
