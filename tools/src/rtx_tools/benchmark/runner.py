@@ -1680,9 +1680,17 @@ def _configured_screenshots(config: dict) -> dict[str, Any]:
 
 
 def sdk_has_tracy(dll: Path) -> bool:
+    """Whether the runtime at ``dll`` carries a Tracy client.
+
+    The client is exported by ``d3d9.dll`` itself or by the ``usdg.dll`` beside
+    it, which ``d3d9.dll`` imports; the bridge resolves it in the same order.
+    """
     if not dll.exists():
         return False
-    return b"___tracy_emit_zone_begin_alloc" in dll.read_bytes()
+    return any(
+        module.exists() and b"___tracy_emit_zone_begin_alloc" in module.read_bytes()
+        for module in (dll, dll.with_name("usdg.dll"))
+    )
 
 
 def tracy_package_version(release_version: str, arch: str) -> str:

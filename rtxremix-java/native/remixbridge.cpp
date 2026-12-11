@@ -436,10 +436,11 @@ static auto remixCall(Call&& call) -> decltype(call()) {
     return decltype(call())();
 }
 
-// Tracy profiling: resolve ___tracy_* symbols from d3d9.dll at runtime so
+// Tracy profiling: resolve ___tracy_* symbols from the runtime at run time so
 // Java zones appear on the same timeline as dxvk-remix zones. We can't use
 // TRACY_IMPORTS because we link against the Windows SDK d3d9.lib which
-// doesn't contain Tracy symbols.
+// doesn't contain Tracy symbols. A Tracy-enabled runtime has one client,
+// exported by d3d9.dll or by the usdg.dll it imports.
 struct TracyCZoneCtx { uint32_t id; int active; };
 
 using FnAllocSrclocName = uint64_t(*)(uint32_t line, const char* source, size_t sourceSz,
@@ -464,6 +465,9 @@ static bool                 s_tracyResolved = false;
 static bool                 s_tracyAvailable = false;
 static bool                 s_tracyEnabled = false;
 
+// The runtime modules that can export the Tracy client, in lookup order.
+static const char* const TRACY_CLIENT_MODULES[] = { "d3d9.dll", "usdg.dll" };
+
 static void resetTracyFunctionsLocked() {
     s_allocSrclocName = nullptr;
     s_emitZoneBeginAlloc = nullptr;
@@ -480,16 +484,27 @@ static bool initTracyFunctionsLocked() {
     if (!s_tracyEnabled) return false;
     if (s_tracyResolved) return s_tracyAvailable;
 
-    HMODULE d3d9 = GetModuleHandleA("d3d9.dll");
-    if (!d3d9) return false;
+    if (!GetModuleHandleA("d3d9.dll")) return false;
 
-    s_allocSrclocName    = (FnAllocSrclocName)   GetProcAddress(d3d9, "___tracy_alloc_srcloc_name");
-    s_emitZoneBeginAlloc = (FnEmitZoneBeginAlloc)GetProcAddress(d3d9, "___tracy_emit_zone_begin_alloc");
-    s_emitZoneEnd        = (FnEmitZoneEnd)       GetProcAddress(d3d9, "___tracy_emit_zone_end");
-    s_setThreadName      = (FnSetThreadName)     GetProcAddress(d3d9, "___tracy_set_thread_name");
-    s_emitPlot           = (FnEmitPlot)          GetProcAddress(d3d9, "___tracy_emit_plot");
-    s_emitMessage        = (FnEmitMessage)       GetProcAddress(d3d9, "___tracy_emit_message");
-    s_emitFrameMark      = (FnEmitFrameMark)     GetProcAddress(d3d9, "___tracy_emit_frame_mark");
+    // usdg.dll is a static import of d3d9.dll, so it is loaded whenever d3d9.dll is.
+    HMODULE client = nullptr;
+    for (const char* name : TRACY_CLIENT_MODULES) {
+        HMODULE module = GetModuleHandleA(name);
+        if (module && GetProcAddress(module, "___tracy_emit_zone_begin_alloc")) {
+            client = module;
+            break;
+        }
+    }
+
+    if (client) {
+        s_allocSrclocName    = (FnAllocSrclocName)   GetProcAddress(client, "___tracy_alloc_srcloc_name");
+        s_emitZoneBeginAlloc = (FnEmitZoneBeginAlloc)GetProcAddress(client, "___tracy_emit_zone_begin_alloc");
+        s_emitZoneEnd        = (FnEmitZoneEnd)       GetProcAddress(client, "___tracy_emit_zone_end");
+        s_setThreadName      = (FnSetThreadName)     GetProcAddress(client, "___tracy_set_thread_name");
+        s_emitPlot           = (FnEmitPlot)          GetProcAddress(client, "___tracy_emit_plot");
+        s_emitMessage        = (FnEmitMessage)       GetProcAddress(client, "___tracy_emit_message");
+        s_emitFrameMark      = (FnEmitFrameMark)     GetProcAddress(client, "___tracy_emit_frame_mark");
+    }
 
     s_tracyAvailable = s_allocSrclocName && s_emitZoneBeginAlloc && s_emitZoneEnd;
     s_tracyResolved = true;

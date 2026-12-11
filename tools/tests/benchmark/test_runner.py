@@ -2501,6 +2501,27 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(metadata["tracyEnabled"])
         self.assertIn("d3d9:", metadata["label"])
 
+    def test_sdk_has_tracy_finds_the_client_in_d3d9_or_the_usdg_beside_it(self):
+        symbol = b"exports ___tracy_emit_zone_begin_alloc"
+        with tempfile.TemporaryDirectory() as tmp:
+            dll = Path(tmp) / "d3d9.dll"
+            usdg = Path(tmp) / "usdg.dll"
+
+            usdg.write_bytes(symbol)
+            self.assertFalse(runner.sdk_has_tracy(dll), "no runtime DLL")
+
+            dll.write_bytes(b"imports ___tracy_set_thread_name from usdg.dll")
+            self.assertTrue(runner.sdk_has_tracy(dll), "client exported by usdg.dll")
+
+            usdg.write_bytes(b"release usdg")
+            self.assertFalse(runner.sdk_has_tracy(dll), "release runtime")
+
+            usdg.unlink()
+            self.assertFalse(runner.sdk_has_tracy(dll), "release runtime without usdg.dll")
+
+            dll.write_bytes(symbol)
+            self.assertTrue(runner.sdk_has_tracy(dll), "client exported by d3d9.dll")
+
     def test_sdk_metadata_marks_release_contract(self):
         with tempfile.TemporaryDirectory() as tmp:
             dll = Path(tmp) / "remix-runtime" / "arm64" / "d3d9.dll"
