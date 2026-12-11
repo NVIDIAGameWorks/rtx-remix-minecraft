@@ -20,6 +20,7 @@ class DistantHorizonsContractTest {
 
     @Test
     void bridgeMixinsMatchTheDh34WorkerMethods() throws ReflectiveOperationException {
+        assertNotNull(LodRenderSection.class.getDeclaredMethod("uploadRenderDataToGpuAsync"));
         assertNotNull(LodRenderSection.class.getDeclaredMethod("uploadToGpuAsync",
                 CompletableFuture.class, ArrayList.class, ArrayList.class, ArrayList.class,
                 EDhApiTerrainVertexFormat.class));

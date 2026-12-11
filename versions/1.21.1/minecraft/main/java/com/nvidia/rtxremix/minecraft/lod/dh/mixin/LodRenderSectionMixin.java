@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.lod.dh.mixin;
 
+import com.nvidia.rtxremix.minecraft.lod.LodBuildAdmission;
 import com.nvidia.rtxremix.minecraft.lod.LodSection;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
@@ -22,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Follows one Distant Horizons render section: the CPU vertex buffers it is
@@ -33,9 +35,11 @@ abstract class LodRenderSectionMixin {
 
     @Shadow @Final public long pos;
     @Shadow @Final private IClientLevelWrapper clientLevelWrapper;
+    @Shadow @Final private AtomicReference<CompletableFuture<Void>> getAndBuildRenderDataFutureRef;
     @Shadow private boolean renderingEnabled;
 
     @Unique private LodSection rtxremix$section;
+    @Unique private boolean rtxremix$buildAdmitted;
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void rtxremix$track(CallbackInfo ci) {
@@ -44,6 +48,30 @@ abstract class LodRenderSectionMixin {
                 clientLevelWrapper.getMinHeight(),
                 DhSectionPos.getMinCornerBlockZ(pos),
                 DhSectionPos.getBlockWidth(pos));
+    }
+
+    @Inject(method = "uploadRenderDataToGpuAsync", at = @At("HEAD"), cancellable = true)
+    private void rtxremix$admitRenderDataBuild(CallbackInfoReturnable<Boolean> cir) {
+        // Let DH reject its own duplicate attempt without consuming an admission.
+        if (!LodSection.capturing() || getAndBuildRenderDataFutureRef.get() != null) return;
+        if (!LodBuildAdmission.tryAcquire()) {
+            // This is DH's ordinary retry signal: no future or render-data work has begun.
+            cir.setReturnValue(false);
+            return;
+        }
+        rtxremix$buildAdmitted = true;
+    }
+
+    @Inject(method = "uploadRenderDataToGpuAsync", at = @At("RETURN"))
+    private void rtxremix$followRenderDataBuild(CallbackInfoReturnable<Boolean> cir) {
+        if (!rtxremix$buildAdmitted) return;
+        rtxremix$buildAdmitted = false;
+        CompletableFuture<Void> future = getAndBuildRenderDataFutureRef.get();
+        if (!cir.getReturnValue() || future == null) {
+            LodBuildAdmission.release();
+            return;
+        }
+        future.whenComplete((ignored, failure) -> LodBuildAdmission.release());
     }
 
     @Inject(method = "uploadToGpuAsync", at = @At("HEAD"))

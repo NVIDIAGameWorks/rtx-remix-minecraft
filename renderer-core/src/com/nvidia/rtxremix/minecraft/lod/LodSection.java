@@ -92,6 +92,10 @@ public final class LodSection {
         return instance != null || waterInstance != null;
     }
 
+    public static boolean capturing() {
+        return capturing;
+    }
+
     /** Copies the mod's freshly built vertex buffers; any thread. */
     public void publishGeometry(List<ByteBuffer> opaque, List<ByteBuffer> withoutSsao,
                                 List<ByteBuffer> transparent, int vertexBytes) {

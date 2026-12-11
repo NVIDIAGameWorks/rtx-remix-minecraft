@@ -265,7 +265,7 @@ baked face shading while Remix draws the LODs (`DistantHorizonsCompat`,
 `LodSection` copies each section's vertex buffers as Distant Horizons uploads
 them, including opaque, transparent, and no-SSAO lanes. `LodTerrain` builds
 each section Distant Horizons draws on low-priority threads as one retained
-instance with per-tile textured surfaces, block models and cutouts, clipped to
+instance with shared-atlas opaque, transparent, and cutout surfaces, clipped to
 the chunk
 columns Minecraft's terrain draws up to its top non-empty section
 (`ChunkManager.publishedTopSectionY`), and installs it on the render thread
@@ -282,9 +282,10 @@ the ground waits for a builder thread when Minecraft's terrain draws one of its
 columns, and the water is cut to the clip on the render thread in that frame,
 from the columns `ChunkManager.publishedColumn` lists.
 While Remix draws the world, Distant Horizons' uploads complete without GPU
-buffers (`LodBufferContainerMixin`). Ratio tiles use separate repeating box
-textures and clamped binary-alpha model textures, so DH's ratio alpha does not
-accidentally become surface transparency. `confs/view_distance_lod.conf` pushes the
+buffers (`LodBufferContainerMixin`). The mirrored ratio atlas has ordinary and
+binary-alpha variants shared by every LOD surface; each vertex carries its tile's
+atlas bounds so Remix loops UVs inside that tile. An atlas resize drops and rebuilds
+the LOD meshes because those normalized bounds change. `confs/view_distance_lod.conf` pushes the
 fade band out to the LOD radius, and the camera's far plane follows it. The mixin
 config is registered for Fabric and NeoForge, the loaders Distant Horizons has
 a 1.21.1 build for. Its one JAR for both holds the classes that differ between

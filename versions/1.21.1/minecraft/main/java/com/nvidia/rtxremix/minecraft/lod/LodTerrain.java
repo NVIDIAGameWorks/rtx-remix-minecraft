@@ -128,6 +128,9 @@ public final class LodTerrain {
     private final int cntGeometryPublications;
     private final int cntGeometryCopyBytes;
     private final int cntPendingGeometryReplaced;
+    private final int cntDhBuildsAdmitted;
+    private final int cntDhBuildsDenied;
+    private final int cntDhBuildsInFlight;
     private final int cntBuildRequests;
     private final int cntBuildStarts;
     private final int cntBuildCompletes;
@@ -218,6 +221,9 @@ public final class LodTerrain {
         cntGeometryPublications = timer.registerCounter("Lod.GeometryPublications");
         cntGeometryCopyBytes = timer.registerCounter("Lod.GeometryCopyBytes");
         cntPendingGeometryReplaced = timer.registerCounter("Lod.PendingGeometryReplaced");
+        cntDhBuildsAdmitted = timer.registerCounter("Lod.DhBuildsAdmitted");
+        cntDhBuildsDenied = timer.registerCounter("Lod.DhBuildsDenied");
+        cntDhBuildsInFlight = timer.registerCounter("Lod.DhBuildsInFlight");
         cntBuildRequests = timer.registerCounter("Lod.BuildRequests");
         cntBuildStarts = timer.registerCounter("Lod.BuildStarts");
         cntBuildCompletes = timer.registerCounter("Lod.BuildCompletes");
@@ -267,6 +273,7 @@ public final class LodTerrain {
         if (wanted != capturing) {
             setCapturing(wanted);
         }
+        LodBuildAdmission.beginFrame(capturing);
         if (present) {
             // Also advances delayed DH API setup and asynchronous renderer-override transitions.
             DistantHorizonsCompat.set(remixDraws, capturing);
@@ -308,6 +315,9 @@ public final class LodTerrain {
         timer.count(cntGeometryPublications, LodSection.drainGeometryPublications());
         timer.count(cntGeometryCopyBytes, LodSection.drainGeometryCopyBytes());
         timer.count(cntPendingGeometryReplaced, LodSection.drainPendingGeometryReplaced());
+        timer.count(cntDhBuildsAdmitted, LodBuildAdmission.drainAdmitted());
+        timer.count(cntDhBuildsDenied, LodBuildAdmission.drainDenied());
+        timer.count(cntDhBuildsInFlight, LodBuildAdmission.inFlight());
         timer.count(cntBuildRequests, buildRequests);
         timer.count(cntBuildStarts, buildStarts);
         timer.count(cntBuildCompletes, buildCompletes);
@@ -344,6 +354,11 @@ public final class LodTerrain {
                 DistantHorizonsCompat.atlasSnapshotAfter(materials.generation());
         if (snapshot == null) return;
         try {
+            if (materials.hasAtlas() && !materials.matchesLayout(snapshot.width(), snapshot.height())) {
+                // Bounds are normalized by atlas dimensions. Drop every old mesh before replacing
+                // the materials, then rebuild retained geometry against the new layout.
+                clear();
+            }
             materials.apply(api, snapshot);
         } catch (RuntimeException failure) {
             LOGGER.error("Failed to publish the Distant Horizons block texture atlas", failure);

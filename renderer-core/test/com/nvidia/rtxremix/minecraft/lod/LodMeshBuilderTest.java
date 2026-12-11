@@ -4,6 +4,8 @@
  */
 package com.nvidia.rtxremix.minecraft.lod;
 
+import com.nvidia.rtxremix.MaterialInfo;
+import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
 import com.nvidia.rtxremix.minecraft.texture.BlockTextureManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -159,7 +161,7 @@ class LodMeshBuilderTest {
         LodMaterialResolver materials = new LodMaterialResolver() {
             @Override
             public com.nvidia.rtxremix.minecraft.asset.RemixMaterial material(
-                    int tileId, boolean translucent, boolean cutout) {
+                    boolean translucent, boolean cutout) {
                 return null;
             }
 
@@ -167,6 +169,11 @@ class LodMeshBuilderTest {
             public boolean hasMaterial(int tileId) {
                 checked.add(tileId);
                 return !highTileMissing[0] || tileId != 0xFFFE;
+            }
+
+            @Override
+            public LodAtlasLayout layout() {
+                return new LodAtlasLayout(4096, 4096);
             }
         };
         try {
@@ -309,6 +316,47 @@ class LodMeshBuilderTest {
     }
 
     @Test
+    void atlasBucketMapsLocalUvsIntoTheTileAndCarriesLoopBounds() {
+        LodAtlasLayout layout = new LodAtlasLayout(4096, 256);
+        LodMeshBuilder.Bucket bucket = new LodMeshBuilder.Bucket(layout, false);
+        int tileId = 258;
+        try {
+            bucket.quad(0, 1, 0, 2, 1, 0, 2, 1, 1, 0, 1, 1,
+                    0, 1, 0, -1, -1, -1, -1, 0, 0, false, tileId);
+
+            assertEquals(layout.u(tileId, 0f), bucket.vertices.getFloat(24));
+            assertEquals(layout.v(tileId, 0f), bucket.vertices.getFloat(28));
+            assertEquals(layout.u(tileId, 2f), bucket.vertices.getFloat(64 + 24));
+            assertEquals(layout.boundsMin(tileId), bucket.vertices.getInt(36));
+            assertEquals(layout.boundsMax(tileId), bucket.vertices.getInt(40));
+        } finally {
+            bucket.release();
+        }
+    }
+
+    @Test
+    void tilesWithTheSameDrawStateShareOneRemixSurface() {
+        ByteBuffer dh = quads(2);
+        top(dh, 0, 1, 64, 0, 1, STONE, 1, 1, 1);
+        top(dh, 1, 2, 64, 0, 1, STONE, 1, 1, 1);
+        dh.putShort(LodMeshBuilder.TILE_ID_OFFSET, (short) 7);
+        dh.putShort(LodMeshBuilder.DH_QUAD_BYTES + LodMeshBuilder.TILE_ID_OFFSET, (short) 300);
+        dh.flip();
+        LodGeometry geometry = LodGeometry.copyOf(List.of(dh), List.of());
+        RemixMaterial shared = new RemixMaterial(MaterialInfo.builder().build());
+        LodMaterialResolver materials = resolver(shared, new LodAtlasLayout(4096, 256));
+        LodMeshBuilder.Meshes meshes = null;
+        try {
+            meshes = LodMeshBuilder.build(
+                    geometry, LodMeshBuilder.Clip.NONE, 0, 0, materials, null);
+            assertEquals(1, meshes.ground().surfaceCount());
+        } finally {
+            if (meshes != null) meshes.disposeData();
+            geometry.release();
+        }
+    }
+
+    @Test
     void indicesFollowTheDeclaredFaceNormal() {
         ByteBuffer dh = quads(1);
         vertex(dh, 0, 0, 0, 1, 1, 1, STONE, NORTH);
@@ -338,6 +386,25 @@ class LodMeshBuilderTest {
 
     private static ByteBuffer quads24(int count) {
         return ByteBuffer.allocate(count * 4 * 24).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static LodMaterialResolver resolver(RemixMaterial material, LodAtlasLayout layout) {
+        return new LodMaterialResolver() {
+            @Override
+            public RemixMaterial material(boolean translucent, boolean cutout) {
+                return material;
+            }
+
+            @Override
+            public boolean hasMaterial(int tileId) {
+                return true;
+            }
+
+            @Override
+            public LodAtlasLayout layout() {
+                return layout;
+            }
+        };
     }
 
     private static void detailedVertex(ByteBuffer dh, int x, int y, int z,

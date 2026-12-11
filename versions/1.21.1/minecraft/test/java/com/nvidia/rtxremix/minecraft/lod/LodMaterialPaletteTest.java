@@ -34,4 +34,16 @@ class LodMaterialPaletteTest {
         assertEquals(0, pixels[3] & 0xFF);
         assertEquals(255, pixels[7] & 0xFF);
     }
+
+    @Test
+    void untexturedTileIsNeutralUnderTheSharedTwoTimesAlbedoScale() {
+        byte[] pixel = {0, 0, 0, 0};
+
+        LodMaterialPalette.makeUntextured(pixel);
+
+        assertEquals(128, pixel[0] & 0xFF);
+        assertEquals(128, pixel[1] & 0xFF);
+        assertEquals(128, pixel[2] & 0xFF);
+        assertEquals(255, pixel[3] & 0xFF);
+    }
 }

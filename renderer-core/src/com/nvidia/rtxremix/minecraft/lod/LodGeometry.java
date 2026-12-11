@@ -104,7 +104,7 @@ final class LodGeometry {
         return quads;
     }
 
-    /** Whether every tile this geometry references has a render-thread-created material. */
+    /** Whether every ratio-atlas tile this geometry references has reached the Remix atlas. */
     boolean materialsReady(LodMaterialResolver materials) {
         for (short tileId : materialTileIds()) {
             if (!materials.hasMaterial(tileId & 0xFFFF)) return false;

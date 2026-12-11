@@ -205,7 +205,7 @@ final class LodMeshBuilder {
     /** Builds both meshes. {@code water} may be null, which draws water as ordinary terrain. */
     static Meshes build(LodGeometry geometry, Clip clip, int originX, int originZ,
                         LodMaterialResolver materials, RemixMaterial water) {
-        SurfaceBuckets ground = new SurfaceBuckets();
+        SurfaceBuckets ground = new SurfaceBuckets(materials.layout());
         Bucket waterBucket = water != null ? new Bucket(true) : null;
         RemixMesh groundMesh = null;
         try {
@@ -280,11 +280,11 @@ final class LodMeshBuilder {
         boolean translucent = geometry.lane(quad) == LodGeometry.Lane.TRANSPARENT;
         if (geometry.vertexBytes == 24 && decodeDetailed(data, base, decoded)) {
             Bucket terrain = surfaces != null
-                    ? surfaces.bucket(tileId, translucent, decoded.explicitUv) : ground;
+                    ? surfaces.bucket(translucent, decoded.explicitUv) : ground;
             Bucket selected = material == WATER_MATERIAL && water != null ? water : terrain;
             if (!decoded.explicitUv) {
                 emitDetailedClipped(face, decoded, clipped,
-                        clip, originX, originZ, selected);
+                        clip, originX, originZ, selected, tileId);
                 return;
             }
             float centerX = 0f;
@@ -296,11 +296,11 @@ final class LodMeshBuilder {
             int chunkX = Math.floorDiv((int) Math.floor(originX + centerX * 0.25f), 16);
             int chunkZ = Math.floorDiv((int) Math.floor(originZ + centerZ * 0.25f), 16);
             if (!clip.clips(chunkX, chunkZ)) {
-                selected.quad(decoded, 0f, originX, originZ);
+                selected.quad(decoded, 0f, originX, originZ, tileId);
             }
             return;
         }
-        Bucket terrain = surfaces != null ? surfaces.bucket(tileId, translucent, false) : ground;
+        Bucket terrain = surfaces != null ? surfaces.bucket(translucent, false) : ground;
         Bucket selected = material == WATER_MATERIAL && water != null ? water : terrain;
         int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE;
         int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
@@ -326,7 +326,7 @@ final class LodMeshBuilder {
         }
         if (y0 == y1) highColor = lowColor;
         emitClipped(face, originX + x0, originX + x1, y0, y1, originZ + z0, originZ + z1,
-                clip, originX, originZ, lowColor, highColor, microOffset, selected);
+                clip, originX, originZ, lowColor, highColor, microOffset, selected, tileId);
     }
 
     private static int vertexColor(ByteBuffer data, int at) {
@@ -437,7 +437,8 @@ final class LodMeshBuilder {
 
     /** Clips a lowered/sloped box face while interpolating all of DH's per-vertex attributes. */
     private static void emitDetailedClipped(int face, DecodedQuad source, DecodedQuad output,
-                                            Clip clip, int originX, int originZ, Bucket bucket) {
+                                            Clip clip, int originX, int originZ, Bucket bucket,
+                                            int tileId) {
         float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
         float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
         for (int vertex = 0; vertex < 4; vertex++) {
@@ -472,7 +473,7 @@ final class LodMeshBuilder {
         int cellRow1 = Math.floorDiv(worldRow1, 16);
         if (alongX ? !clip.reaches(cellRun0, cellRun1, cellRow0, cellRow1)
                 : !clip.reaches(cellRow0, cellRow1, cellRun0, cellRun1)) {
-            bucket.quad(source, 0f, originX, originZ);
+            bucket.quad(source, 0f, originX, originZ, tileId);
             return;
         }
 
@@ -499,7 +500,7 @@ final class LodMeshBuilder {
                 } else {
                     sampleSide(source, output, alongX, runMin, runMax, localRun0, localRun1);
                 }
-                bucket.quad(output, 0f, originX, originZ);
+                bucket.quad(output, 0f, originX, originZ, tileId);
                 run = end + 1;
             }
         }
@@ -630,7 +631,8 @@ final class LodMeshBuilder {
      */
     private static void emitClipped(int face, int x0, int x1, int y0, int y1, int z0, int z1,
                                     Clip clip, int originX, int originZ,
-                                    int lowColor, int highColor, boolean microOffset, Bucket bucket) {
+                                    int lowColor, int highColor, boolean microOffset, Bucket bucket,
+                                    int tileId) {
         boolean horizontal = face == DOWN || face == UP;
         boolean alongX = horizontal || face == NORTH || face == SOUTH;
         // Cells run along the quad's horizontal extent; rows are the other horizontal axis.
@@ -657,7 +659,7 @@ final class LodMeshBuilder {
         if (alongX ? !clip.reaches(cellRun0, cellRun1, cellRow0, cellRow1)
                 : !clip.reaches(cellRow0, cellRow1, cellRun0, cellRun1)) {
             emit(face, x0, x1, y0, y1, z0, z1,
-                    originX, originZ, lowColor, highColor, microOffset, bucket);
+                    originX, originZ, lowColor, highColor, microOffset, bucket, tileId);
             return;
         }
 
@@ -676,13 +678,13 @@ final class LodMeshBuilder {
                     int b0 = Math.max(z0, row << 4);
                     int b1 = Math.min(z1, (row + 1) << 4);
                     emit(face, a0, a1, y0, y1, b0, b1,
-                            originX, originZ, lowColor, highColor, microOffset, bucket);
+                            originX, originZ, lowColor, highColor, microOffset, bucket, tileId);
                 } else if (alongX) {
                     emit(face, a0, a1, y0, y1, z0, z1,
-                            originX, originZ, lowColor, highColor, microOffset, bucket);
+                            originX, originZ, lowColor, highColor, microOffset, bucket, tileId);
                 } else {
                     emit(face, x0, x1, y0, y1, a0, a1,
-                            originX, originZ, lowColor, highColor, microOffset, bucket);
+                            originX, originZ, lowColor, highColor, microOffset, bucket, tileId);
                 }
                 run = end + 1;
             }
@@ -695,7 +697,8 @@ final class LodMeshBuilder {
 
     private static void emit(int face, int x0, int x1, int y0, int y1, int z0, int z1,
                              int originX, int originZ,
-                             int lowColor, int highColor, boolean microOffset, Bucket bucket) {
+                             int lowColor, int highColor, boolean microOffset, Bucket bucket,
+                             int tileId) {
         float lx0 = x0 - originX;
         float lx1 = x1 - originX;
         float lz0 = z0 - originZ;
@@ -706,80 +709,54 @@ final class LodMeshBuilder {
         switch (face) {
             case DOWN, UP -> bucket.quad(lx0, ly0, lz0, lx1, ly0, lz0, lx1, ly0, lz1, lx0, ly0, lz1,
                     0f, face == UP ? 1f : -1f, 0f,
-                    lowColor, lowColor, lowColor, lowColor, originX, originZ, microOffset);
+                    lowColor, lowColor, lowColor, lowColor, originX, originZ, microOffset, tileId);
             case NORTH, SOUTH -> bucket.quad(lx0, ly0, lz0, lx1, ly0, lz0, lx1, ly1, lz0, lx0, ly1, lz0,
                     0f, 0f, face == SOUTH ? 1f : -1f,
-                    lowColor, lowColor, highColor, highColor, originX, originZ, microOffset);
+                    lowColor, lowColor, highColor, highColor, originX, originZ, microOffset, tileId);
             default -> bucket.quad(lx0, ly0, lz0, lx0, ly0, lz1, lx0, ly1, lz1, lx0, ly1, lz0,
                     face == EAST ? 1f : -1f, 0f, 0f,
-                    lowColor, lowColor, highColor, highColor, originX, originZ, microOffset);
+                    lowColor, lowColor, highColor, highColor, originX, originZ, microOffset, tileId);
         }
     }
 
-    /** One bucket per texture tile and alpha mode, without boxing tile ids on the build thread. */
+    /** One bucket per draw state; per-vertex bounds select and loop each tile in the shared atlas. */
     private static final class SurfaceBuckets {
-        private Bucket[] opaque = new Bucket[16];
-        private Bucket[] transparent = new Bucket[16];
-        private Bucket[] cutoutOpaque = new Bucket[16];
-        private Bucket[] cutoutTransparent = new Bucket[16];
+        private final Bucket opaque;
+        private final Bucket transparent;
+        private final Bucket cutoutOpaque;
+        private final Bucket cutoutTransparent;
 
-        Bucket bucket(int tileId, boolean translucent, boolean cutout) {
-            Bucket[] buckets = cutout
-                    ? (translucent ? cutoutTransparent : cutoutOpaque)
-                    : (translucent ? transparent : opaque);
-            if (tileId >= buckets.length) {
-                int size = buckets.length;
-                while (size <= tileId) size *= 2;
-                Bucket[] grown = new Bucket[size];
-                System.arraycopy(buckets, 0, grown, 0, buckets.length);
-                if (cutout) {
-                    if (translucent) cutoutTransparent = grown;
-                    else cutoutOpaque = grown;
-                } else {
-                    if (translucent) transparent = grown;
-                    else opaque = grown;
-                }
-                buckets = grown;
-            }
-            Bucket bucket = buckets[tileId];
-            if (bucket == null) {
-                bucket = new Bucket(false, true);
-                buckets[tileId] = bucket;
-            }
-            return bucket;
+        SurfaceBuckets(LodAtlasLayout layout) {
+            opaque = new Bucket(layout, false);
+            transparent = new Bucket(layout, false);
+            cutoutOpaque = new Bucket(layout, true);
+            cutoutTransparent = new Bucket(layout, true);
+        }
+
+        Bucket bucket(boolean translucent, boolean cutout) {
+            if (cutout) return translucent ? cutoutTransparent : cutoutOpaque;
+            return translucent ? transparent : opaque;
         }
 
         RemixMesh toMesh(LodMaterialResolver materials) {
             List<RemixMeshSurface> surfaces = new ArrayList<>();
-            addSurfaces(surfaces, opaque, materials, false, false);
-            addSurfaces(surfaces, transparent, materials, true, false);
-            addSurfaces(surfaces, cutoutOpaque, materials, false, true);
-            addSurfaces(surfaces, cutoutTransparent, materials, true, true);
+            addSurface(surfaces, opaque, materials.material(false, false));
+            addSurface(surfaces, transparent, materials.material(true, false));
+            addSurface(surfaces, cutoutOpaque, materials.material(false, true));
+            addSurface(surfaces, cutoutTransparent, materials.material(true, true));
             return surfaces.isEmpty() ? null : new RemixMesh(surfaces.toArray(RemixMeshSurface[]::new));
         }
 
-        private static void addSurfaces(List<RemixMeshSurface> surfaces, Bucket[] buckets,
-                                        LodMaterialResolver materials, boolean translucent,
-                                        boolean cutout) {
-            for (int tileId = 0; tileId < buckets.length; tileId++) {
-                Bucket bucket = buckets[tileId];
-                if (bucket == null || bucket.quads == 0) continue;
-                RemixMaterial material = materials.material(tileId, translucent, cutout);
-                if (material != null) surfaces.add(bucket.toSurface(material));
-            }
+        private static void addSurface(List<RemixMeshSurface> surfaces, Bucket bucket,
+                                       RemixMaterial material) {
+            if (bucket.quads != 0 && material != null) surfaces.add(bucket.toSurface(material));
         }
 
         void release() {
-            release(opaque);
-            release(transparent);
-            release(cutoutOpaque);
-            release(cutoutTransparent);
-        }
-
-        private static void release(Bucket[] buckets) {
-            for (Bucket bucket : buckets) {
-                if (bucket != null) bucket.release();
-            }
+            opaque.release();
+            transparent.release();
+            cutoutOpaque.release();
+            cutoutTransparent.release();
         }
     }
 
@@ -787,24 +764,32 @@ final class LodMeshBuilder {
     static final class Bucket {
         final boolean water;
         final boolean textured;
+        final boolean clampUv;
+        final LodAtlasLayout layout;
         ByteBuffer vertices;
         ByteBuffer indices;
         int quads;
 
         Bucket(boolean water) {
-            this(water, false);
+            this(water, null, false);
         }
 
-        Bucket(boolean water, boolean textured) {
+        Bucket(LodAtlasLayout layout, boolean clampUv) {
+            this(false, layout, clampUv);
+        }
+
+        private Bucket(boolean water, LodAtlasLayout layout, boolean clampUv) {
             this.water = water;
-            this.textured = textured;
+            this.textured = layout != null;
+            this.layout = layout;
+            this.clampUv = clampUv;
         }
 
         void quad(float ax, float ay, float az, float bx, float by, float bz,
                   float cx, float cy, float cz, float dx, float dy, float dz,
                   float nx, float ny, float nz,
                   int colorA, int colorB, int colorC, int colorD,
-                  int originX, int originZ, boolean microOffset) {
+                  int originX, int originZ, boolean microOffset, int tileId) {
             ensureCapacity();
             int vertex = quads * 4;
             int face = normalFace(nx, ny, nz);
@@ -814,22 +799,22 @@ final class LodMeshBuilder {
             float maxZ = Math.max(Math.max(az, bz), Math.max(cz, dz));
             if (textured && !water) {
                 texturedVertex(vertex, ax, ay, az, nx, ny, nz, face, colorA,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
                 texturedVertex(vertex + 1, bx, by, bz, nx, ny, nz, face, colorB,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
                 texturedVertex(vertex + 2, cx, cy, cz, nx, ny, nz, face, colorC,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
                 texturedVertex(vertex + 3, dx, dy, dz, nx, ny, nz, face, colorD,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
             } else {
                 offsetVertex(vertex, ax, ay, az, nx, ny, nz, face, colorA, originX, originZ,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
                 offsetVertex(vertex + 1, bx, by, bz, nx, ny, nz, face, colorB, originX, originZ,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
                 offsetVertex(vertex + 2, cx, cy, cz, nx, ny, nz, face, colorC, originX, originZ,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
                 offsetVertex(vertex + 3, dx, dy, dz, nx, ny, nz, face, colorD, originX, originZ,
-                        microOffset, minX, maxX, minZ, maxZ);
+                        microOffset, minX, maxX, minZ, maxZ, tileId);
             }
             putIndices(vertex, windingOpposesNormal(
                     ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz));
@@ -847,7 +832,8 @@ final class LodMeshBuilder {
         private void texturedVertex(int index, float x, float y, float z,
                                     float nx, float ny, float nz, int face, int color,
                                     boolean microOffset,
-                                    float minX, float maxX, float minZ, float maxZ) {
+                                    float minX, float maxX, float minZ, float maxZ,
+                                    int tileId) {
             float u;
             float v;
             switch (face) {
@@ -860,13 +846,14 @@ final class LodMeshBuilder {
             }
             vertex(index, offsetX(x, face, microOffset, minX, maxX), y,
                     offsetZ(z, face, microOffset, minZ, maxZ),
-                    nx, ny, nz, u, v, color);
+                    nx, ny, nz, u, v, color, tileId);
         }
 
         private void offsetVertex(int index, float x, float y, float z,
                                   float nx, float ny, float nz, int face, int color,
                                   int originX, int originZ, boolean microOffset,
-                                  float minX, float maxX, float minZ, float maxZ) {
+                                  float minX, float maxX, float minZ, float maxZ,
+                                  int tileId) {
             float u;
             float v;
             if (water) {
@@ -879,7 +866,7 @@ final class LodMeshBuilder {
             }
             vertex(index, offsetX(x, face, microOffset, minX, maxX), y,
                     offsetZ(z, face, microOffset, minZ, maxZ),
-                    nx, ny, nz, u, v, color);
+                    nx, ny, nz, u, v, color, tileId);
         }
 
         private static float offsetX(float x, int face, boolean offset, float min, float max) {
@@ -892,7 +879,8 @@ final class LodMeshBuilder {
             return z + (z == min ? -0.01f : 0.01f);
         }
 
-        void quad(DecodedQuad decoded, float additionalWaterSink, int originX, int originZ) {
+        void quad(DecodedQuad decoded, float additionalWaterSink, int originX, int originZ,
+                  int tileId) {
             ensureCapacity();
             int first = quads * 4;
             for (int vertex = 0; vertex < 4; vertex++) {
@@ -910,7 +898,7 @@ final class LodMeshBuilder {
                 }
                 vertex(first + vertex, x, y, z,
                         decoded.normal[0], decoded.normal[1], decoded.normal[2],
-                        u, v, decoded.colors[vertex]);
+                        u, v, decoded.colors[vertex], tileId);
             }
             putIndices(first, windingOpposesNormal(
                     decoded.positions[0], decoded.positions[1], decoded.positions[2],
@@ -921,7 +909,22 @@ final class LodMeshBuilder {
         }
 
         private void vertex(int index, float x, float y, float z, float nx, float ny, float nz,
-                            float u, float v, int color) {
+                            float u, float v, int color, int tileId) {
+            int boundsMin = NO_BOUNDS;
+            int boundsMax = NO_BOUNDS;
+            if (textured) {
+                if (clampUv) {
+                    u = Math.min(u, 0.999f);
+                    v = Math.min(v, 0.999f);
+                }
+                boundsMin = layout.boundsMin(tileId);
+                boundsMax = layout.boundsMax(tileId);
+                u = layout.u(tileId, u);
+                v = layout.v(tileId, v);
+            } else if (water) {
+                boundsMin = WATER_BOUNDS_MIN;
+                boundsMax = WATER_BOUNDS_MAX;
+            }
             int at = index * STRIDE;
             vertices.putFloat(at, x);
             vertices.putFloat(at + 4, y);
@@ -932,8 +935,8 @@ final class LodMeshBuilder {
             vertices.putFloat(at + 24, u);
             vertices.putFloat(at + 28, v);
             vertices.putInt(at + 32, color);
-            vertices.putInt(at + 36, water ? WATER_BOUNDS_MIN : NO_BOUNDS);
-            vertices.putInt(at + 40, water ? WATER_BOUNDS_MAX : NO_BOUNDS);
+            vertices.putInt(at + 36, boundsMin);
+            vertices.putInt(at + 40, boundsMax);
             for (int pad = 44; pad < STRIDE; pad += 4) vertices.putInt(at + pad, 0);
         }
 
@@ -989,7 +992,7 @@ final class LodMeshBuilder {
             RemixMeshSurface surface = new RemixMeshSurface(material)
                     .setVertexData(vertices, quads * 4)
                     .setIndexData(indices, quads * 6);
-            if (water) surface.setFlags(MeshInfoSurfaceTriangles.TEXCOORD_BOUNDS);
+            if (water || textured) surface.setFlags(MeshInfoSurfaceTriangles.TEXCOORD_BOUNDS);
             vertices = null;
             indices = null;
             return surface;

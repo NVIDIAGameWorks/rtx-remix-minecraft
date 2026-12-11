@@ -20,23 +20,24 @@ import com.nvidia.rtxremix.minecraft.lod.dh.DistantHorizonsCompat;
 import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 
 import java.nio.ByteBuffer;
+import java.util.BitSet;
 import java.util.List;
 
-/** Render-thread owner of the per-tile textures and materials in DH's block-ratio atlas. */
+/** Render-thread owner of DH's ratio atlas and the four draw-state materials that share it. */
 final class LodMaterialPalette implements LodMaterialResolver {
 
     private static final int TILE_SIZE = 16;
     private static final int TILE_BYTES = TILE_SIZE * TILE_SIZE * 4;
-    private static final int TILE_COUNT = 1 << 16;
 
-    private final RemixTexture[] textures = new RemixTexture[TILE_COUNT];
-    private final RemixTexture[] cutoutTextures = new RemixTexture[TILE_COUNT];
-    private final RemixMaterial[] opaque = new RemixMaterial[TILE_COUNT];
-    private final RemixMaterial[] transparent = new RemixMaterial[TILE_COUNT];
-    private final RemixMaterial[] cutoutOpaque = new RemixMaterial[TILE_COUNT];
-    private final RemixMaterial[] cutoutTransparent = new RemixMaterial[TILE_COUNT];
+    private final BitSet presentTiles = new BitSet(1 << 16);
+    private RemixTexture texture;
+    private RemixTexture cutoutTexture;
+    private RemixMaterial opaque;
+    private RemixMaterial transparent;
+    private RemixMaterial cutoutOpaque;
+    private RemixMaterial cutoutTransparent;
+    private LodAtlasLayout layout;
     private long generation;
-    private int tileCount;
     private int createdTiles;
     private int updatedTiles;
 
@@ -44,87 +45,106 @@ final class LodMaterialPalette implements LodMaterialResolver {
         return generation;
     }
 
-    /** Applies every tile changed since the last snapshot, preserving handles for live meshes. */
+    /** Applies every tile changed since the last snapshot. A changed layout needs a mesh rebuild first. */
     synchronized void apply(RemixAPI api, DistantHorizonsCompat.AtlasSnapshot snapshot) {
-        for (DistantHorizonsCompat.AtlasTile tile : snapshot.tiles()) {
-            int id = tile.id() & 0xFFFF;
-            if (tile.rgba().length != TILE_BYTES) {
-                throw new IllegalArgumentException("Unexpected DH atlas tile size: " + tile.rgba().length);
+        validate(snapshot);
+        if (layout == null) {
+            createAtlas(snapshot);
+        } else {
+            if (!matchesLayout(snapshot.width(), snapshot.height())) {
+                throw new IllegalStateException("DH ratio atlas changed size without rebuilding LOD meshes");
             }
-            byte[] pixels = tile.rgba().clone();
-            byte[] cutoutPixels = tile.rgba().clone();
-            prepareRatioTexture(pixels, false);
-            prepareRatioTexture(cutoutPixels, true);
-            if (id == 0) {
-                makeUntextured(pixels);
-                makeUntextured(cutoutPixels);
-            }
-            RemixTexture texture = textures[id];
-            if (texture == null || texture.isDeleted()) {
-                createTile(id, pixels, cutoutPixels);
-                createdTiles++;
-            } else {
-                update(api, texture, pixels);
-                update(api, cutoutTextures[id], cutoutPixels);
-                updatedTiles++;
-            }
+            patchAtlas(api, snapshot);
         }
         generation = snapshot.generation();
     }
 
     @Override
-    public synchronized RemixMaterial material(int tileId, boolean translucent, boolean cutout) {
-        int id = tileId & 0xFFFF;
-        if (cutout) return translucent ? cutoutTransparent[id] : cutoutOpaque[id];
-        return translucent ? transparent[id] : opaque[id];
+    public synchronized RemixMaterial material(boolean translucent, boolean cutout) {
+        if (cutout) return translucent ? cutoutTransparent : cutoutOpaque;
+        return translucent ? transparent : opaque;
+    }
+
+    @Override
+    public synchronized boolean hasMaterial(int tileId) {
+        return ready() && presentTiles.get(tileId & 0xFFFF);
+    }
+
+    @Override
+    public synchronized LodAtlasLayout layout() {
+        if (layout == null) throw new IllegalStateException("DH ratio atlas is not ready");
+        return layout;
     }
 
     synchronized boolean ready() {
-        return opaque[0] != null && !opaque[0].isDeleted();
+        return opaque != null && !opaque.isDeleted() && presentTiles.get(0);
+    }
+
+    synchronized boolean hasAtlas() {
+        return layout != null;
+    }
+
+    synchronized boolean matchesLayout(int width, int height) {
+        return layout != null && layout.width() == width && layout.height() == height;
     }
 
     synchronized void destroy() {
-        for (int i = 0; i < TILE_COUNT; i++) {
-            if (opaque[i] != null && !opaque[i].isDeleted()) opaque[i].destroy();
-            if (transparent[i] != null && !transparent[i].isDeleted()) transparent[i].destroy();
-            if (cutoutOpaque[i] != null && !cutoutOpaque[i].isDeleted()) cutoutOpaque[i].destroy();
-            if (cutoutTransparent[i] != null && !cutoutTransparent[i].isDeleted()) cutoutTransparent[i].destroy();
-            if (textures[i] != null && !textures[i].isDeleted()) textures[i].destroy();
-            if (cutoutTextures[i] != null && !cutoutTextures[i].isDeleted()) cutoutTextures[i].destroy();
-            opaque[i] = null;
-            transparent[i] = null;
-            cutoutOpaque[i] = null;
-            cutoutTransparent[i] = null;
-            textures[i] = null;
-            cutoutTextures[i] = null;
-        }
+        destroy(cutoutTransparent);
+        destroy(cutoutOpaque);
+        destroy(transparent);
+        destroy(opaque);
+        destroy(cutoutTexture);
+        destroy(texture);
+        cutoutTransparent = null;
+        cutoutOpaque = null;
+        transparent = null;
+        opaque = null;
+        cutoutTexture = null;
+        texture = null;
+        layout = null;
+        presentTiles.clear();
         generation = 0;
-        tileCount = 0;
     }
 
-    private void createTile(int id, byte[] pixels, byte[] cutoutPixels) {
-        boolean firstCreation = opaque[id] == null;
+    private void createAtlas(DistantHorizonsCompat.AtlasSnapshot snapshot) {
         RemixTexture texture = null;
         RemixTexture cutoutTexture = null;
         RemixMaterial opaqueMaterial = null;
         RemixMaterial transparentMaterial = null;
         RemixMaterial cutoutOpaqueMaterial = null;
         RemixMaterial cutoutTransparentMaterial = null;
+        int bytes = Math.multiplyExact(Math.multiplyExact(snapshot.width(), snapshot.height()), 4);
+        ByteBuffer pixels = DirectBufferPool.acquire(bytes);
+        ByteBuffer cutoutPixels = DirectBufferPool.acquire(bytes);
         try {
-            texture = createTexture(pixels);
-            cutoutTexture = createTexture(cutoutPixels);
-            float albedoScale = id == 0 ? 1f : 2f;
-            opaqueMaterial = createMaterial(texture, false, false, albedoScale);
-            transparentMaterial = createMaterial(texture, true, false, albedoScale);
-            cutoutOpaqueMaterial = createMaterial(cutoutTexture, false, true, albedoScale);
-            cutoutTransparentMaterial = createMaterial(cutoutTexture, true, true, albedoScale);
-            textures[id] = texture;
-            cutoutTextures[id] = cutoutTexture;
-            opaque[id] = opaqueMaterial;
-            transparent[id] = transparentMaterial;
-            cutoutOpaque[id] = cutoutOpaqueMaterial;
-            cutoutTransparent[id] = cutoutTransparentMaterial;
-            if (firstCreation) tileCount++;
+            clear(pixels, bytes);
+            clear(cutoutPixels, bytes);
+            for (DistantHorizonsCompat.AtlasTile tile : snapshot.tiles()) {
+                byte[][] variants = variants(tile);
+                putTile(pixels, snapshot.width(), tile.id(), variants[0]);
+                putTile(cutoutPixels, snapshot.width(), tile.id(), variants[1]);
+            }
+            pixels.position(0).limit(bytes);
+            cutoutPixels.position(0).limit(bytes);
+            texture = createTexture(snapshot.width(), snapshot.height(), pixels);
+            pixels = null;
+            cutoutTexture = createTexture(snapshot.width(), snapshot.height(), cutoutPixels);
+            cutoutPixels = null;
+            opaqueMaterial = createMaterial(texture, false, false);
+            transparentMaterial = createMaterial(texture, true, false);
+            cutoutOpaqueMaterial = createMaterial(cutoutTexture, false, true);
+            cutoutTransparentMaterial = createMaterial(cutoutTexture, true, true);
+            this.texture = texture;
+            this.cutoutTexture = cutoutTexture;
+            opaque = opaqueMaterial;
+            transparent = transparentMaterial;
+            cutoutOpaque = cutoutOpaqueMaterial;
+            cutoutTransparent = cutoutTransparentMaterial;
+            layout = new LodAtlasLayout(snapshot.width(), snapshot.height());
+            for (DistantHorizonsCompat.AtlasTile tile : snapshot.tiles()) {
+                presentTiles.set(tile.id() & 0xFFFF);
+            }
+            createdTiles += snapshot.tiles().size();
         } catch (RuntimeException | Error failure) {
             destroy(cutoutTransparentMaterial);
             destroy(cutoutOpaqueMaterial);
@@ -133,6 +153,9 @@ final class LodMaterialPalette implements LodMaterialResolver {
             destroy(cutoutTexture);
             destroy(texture);
             throw failure;
+        } finally {
+            DirectBufferPool.release(pixels);
+            DirectBufferPool.release(cutoutPixels);
         }
     }
 
@@ -141,11 +164,11 @@ final class LodMaterialPalette implements LodMaterialResolver {
     }
 
     synchronized int tileCount() {
-        return tileCount;
+        return presentTiles.cardinality();
     }
 
     synchronized long textureBytes() {
-        return (long) tileCount * TILE_BYTES * 2;
+        return layout == null ? 0 : (long) layout.width() * layout.height() * 4 * 2;
     }
 
     synchronized int drainCreatedTiles() {
@@ -158,6 +181,106 @@ final class LodMaterialPalette implements LodMaterialResolver {
         int count = updatedTiles;
         updatedTiles = 0;
         return count;
+    }
+
+    private static void validate(DistantHorizonsCompat.AtlasSnapshot snapshot) {
+        new LodAtlasLayout(snapshot.width(), snapshot.height());
+        int capacity = LodAtlasLayout.TILES_PER_ROW * (snapshot.height() / TILE_SIZE);
+        for (DistantHorizonsCompat.AtlasTile tile : snapshot.tiles()) {
+            int id = tile.id() & 0xFFFF;
+            if (id >= capacity) {
+                throw new IllegalArgumentException("DH atlas tile " + id + " is outside "
+                        + snapshot.width() + "x" + snapshot.height());
+            }
+            if (tile.rgba().length != TILE_BYTES) {
+                throw new IllegalArgumentException("Unexpected DH atlas tile size: "
+                        + tile.rgba().length);
+            }
+        }
+    }
+
+    private void patchAtlas(RemixAPI api, DistantHorizonsCompat.AtlasSnapshot snapshot) {
+        int count = snapshot.tiles().size();
+        if (count == 0) return;
+        ByteBuffer data = DirectBufferPool.acquire(Math.multiplyExact(count, TILE_BYTES * 2));
+        try {
+            TexturePatch[] patches = new TexturePatch[count];
+            TexturePatch[] cutoutPatches = new TexturePatch[count];
+            for (int i = 0; i < count; i++) {
+                DistantHorizonsCompat.AtlasTile tile = snapshot.tiles().get(i);
+                byte[][] variants = variants(tile);
+                int offset = i * TILE_BYTES;
+                int cutoutOffset = (count + i) * TILE_BYTES;
+                data.put(offset, variants[0]);
+                data.put(cutoutOffset, variants[1]);
+                patches[i] = patch(tile.id(), slice(data, offset));
+                cutoutPatches[i] = patch(tile.id(), slice(data, cutoutOffset));
+            }
+            TextureBatchEntry ordinary = new TextureBatchEntry();
+            ordinary.handle = texture.getHandle();
+            ordinary.patches = patches;
+            TextureBatchEntry cutout = new TextureBatchEntry();
+            cutout.handle = cutoutTexture.getHandle();
+            cutout.patches = cutoutPatches;
+            TexturePatchInfo info = new TexturePatchInfo();
+            info.entries = new TextureBatchEntry[] {ordinary, cutout};
+            api.updateTextureFromMemory(info);
+            for (DistantHorizonsCompat.AtlasTile tile : snapshot.tiles()) {
+                int id = tile.id() & 0xFFFF;
+                if (presentTiles.get(id)) updatedTiles++;
+                else createdTiles++;
+                presentTiles.set(id);
+            }
+        } finally {
+            DirectBufferPool.release(data);
+        }
+    }
+
+    private static byte[][] variants(DistantHorizonsCompat.AtlasTile tile) {
+        byte[] pixels = tile.rgba().clone();
+        byte[] cutoutPixels = tile.rgba().clone();
+        prepareRatioTexture(pixels, false);
+        prepareRatioTexture(cutoutPixels, true);
+        if ((tile.id() & 0xFFFF) == 0) {
+            makeUntextured(pixels);
+            makeUntextured(cutoutPixels);
+        }
+        return new byte[][] {pixels, cutoutPixels};
+    }
+
+    private static TexturePatch patch(int tileId, ByteBuffer pixels) {
+        int id = tileId & 0xFFFF;
+        TexturePatch patch = new TexturePatch();
+        patch.dstX = id % LodAtlasLayout.TILES_PER_ROW * TILE_SIZE;
+        patch.dstY = id / LodAtlasLayout.TILES_PER_ROW * TILE_SIZE;
+        patch.width = TILE_SIZE;
+        patch.height = TILE_SIZE;
+        patch.pixelData = pixels;
+        patch.rowPitch = TILE_SIZE * 4;
+        patch.format = TextureFormat.RGBA8_UNORM;
+        return patch;
+    }
+
+    private static ByteBuffer slice(ByteBuffer data, int offset) {
+        ByteBuffer view = data.duplicate();
+        view.position(offset).limit(offset + TILE_BYTES);
+        return view.slice();
+    }
+
+    private static void clear(ByteBuffer data, int bytes) {
+        for (int offset = 0; offset < bytes; offset += Long.BYTES) {
+            data.putLong(offset, 0L);
+        }
+    }
+
+    private static void putTile(ByteBuffer atlas, int width, int tileId, byte[] pixels) {
+        int id = tileId & 0xFFFF;
+        int x = id % LodAtlasLayout.TILES_PER_ROW * TILE_SIZE;
+        int y = id / LodAtlasLayout.TILES_PER_ROW * TILE_SIZE;
+        int rowBytes = TILE_SIZE * 4;
+        for (int row = 0; row < TILE_SIZE; row++) {
+            atlas.put(((y + row) * width + x) * 4, pixels, row * rowBytes, rowBytes);
+        }
     }
 
     /**
@@ -176,26 +299,25 @@ final class LodMaterialPalette implements LodMaterialResolver {
         }
     }
 
-    private static void makeUntextured(byte[] rgba) {
+    static void makeUntextured(byte[] rgba) {
         for (int i = 0; i < rgba.length; i += 4) {
-            rgba[i] = -1;
-            rgba[i + 1] = -1;
-            rgba[i + 2] = -1;
+            // Every shared-atlas material has albedo scale 2, so half gray is neutral.
+            rgba[i] = (byte) 128;
+            rgba[i + 1] = (byte) 128;
+            rgba[i + 2] = (byte) 128;
             rgba[i + 3] = -1;
         }
     }
 
-    private static RemixTexture createTexture(byte[] pixels) {
-        ByteBuffer data = DirectBufferPool.acquire(TILE_BYTES);
-        data.put(pixels).flip();
+    private static RemixTexture createTexture(int width, int height, ByteBuffer data) {
         return RemixTextureStore.get().create(new RemixTexture(
-                TILE_SIZE, TILE_SIZE, TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR, data));
+                width, height, TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR, data));
     }
 
     private static RemixMaterial createMaterial(RemixTexture texture, boolean translucent,
-                                                boolean cutout, float albedoScale) {
+                                                boolean cutout) {
         MaterialInfoOpaqueEXT.Builder opaque = MaterialInfoOpaqueEXT.builder()
-                .albedoConstant(albedoScale, albedoScale, albedoScale)
+                .albedoConstant(2f, 2f, 2f)
                 .roughnessConstant(0.9f)
                 .metallicConstant(0f)
                 .useDrawCallAlphaState(false);
@@ -206,35 +328,9 @@ final class LodMaterialPalette implements LodMaterialResolver {
         MaterialInfo info = MaterialInfo.builder()
                 .albedoTexture(texture.getHandle())
                 .filterMode(0)
-                .wrapMode(cutout ? MaterialInfo.WRAP_MODE_CLAMP : MaterialInfo.WRAP_MODE_REPEAT,
-                        cutout ? MaterialInfo.WRAP_MODE_CLAMP : MaterialInfo.WRAP_MODE_REPEAT)
+                .wrapMode(MaterialInfo.WRAP_MODE_CLAMP, MaterialInfo.WRAP_MODE_CLAMP)
                 .opaqueExt(opaque.build())
                 .build();
         return RemixMaterialStore.get().create(new RemixMaterial(info, List.of(texture), null));
-    }
-
-    private static void update(RemixAPI api, RemixTexture texture, byte[] pixels) {
-        ByteBuffer data = DirectBufferPool.acquire(TILE_BYTES);
-        try {
-            data.put(pixels).flip();
-            TexturePatch patch = new TexturePatch();
-            patch.dstX = 0;
-            patch.dstY = 0;
-            patch.width = TILE_SIZE;
-            patch.height = TILE_SIZE;
-            patch.pixelData = data;
-            patch.rowPitch = TILE_SIZE * 4;
-            patch.format = TextureFormat.RGBA8_UNORM;
-
-            TextureBatchEntry entry = new TextureBatchEntry();
-            entry.handle = texture.getHandle();
-            entry.patches = new TexturePatch[] { patch };
-
-            TexturePatchInfo info = new TexturePatchInfo();
-            info.entries = new TextureBatchEntry[] { entry };
-            api.updateTextureFromMemory(info);
-        } finally {
-            DirectBufferPool.release(data);
-        }
     }
 }
