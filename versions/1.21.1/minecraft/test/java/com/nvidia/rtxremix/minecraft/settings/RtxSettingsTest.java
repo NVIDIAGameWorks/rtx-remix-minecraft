@@ -55,6 +55,7 @@ class RtxSettingsTest {
         RtxSetting<Integer> sky = intSetting("sky", SettingGroup.SKY, 1);
         RtxSetting<Integer> clouds = intSetting("clouds", SettingGroup.CLOUDS, 1);
         RtxSetting<Integer> blockLights = intSetting("blockLights", SettingGroup.BLOCK_LIGHTS, 1);
+        RtxSetting<Integer> heldLights = intSetting("heldLights", SettingGroup.HELD_LIGHTS, 1);
         RtxSetting<Integer> tone = intSetting("tone", SettingGroup.TONEMAPPING, 1);
         RtxSetting<Integer> adaptation = intSetting("adaptation", SettingGroup.EYE_ADAPTATION, 1);
         RtxSetting<Integer> materials = intSetting("materials", SettingGroup.MATERIALS, 1);
@@ -65,13 +66,14 @@ class RtxSettingsTest {
                         sky,
                         clouds,
                         blockLights,
+                        heldLights,
                         tone,
                         adaptation,
                         materials));
 
         assertEquals(List.of(distance, framerate), settings.category(SettingCategory.PERFORMANCE));
         assertEquals(
-                List.of(sky, clouds, blockLights),
+                List.of(sky, clouds, blockLights, heldLights),
                 settings.category(SettingCategory.LIGHTING));
         assertEquals(List.of(tone, adaptation), settings.category(SettingCategory.IMAGE));
         assertEquals(List.of(materials), settings.category(SettingCategory.MATERIALS));
@@ -101,7 +103,7 @@ class RtxSettingsTest {
     @Test
     void lightingScreenResetDoesNotIncludeItsBlockLightsSubscreen() {
         assertEquals(
-                List.of(SettingGroup.SKY, SettingGroup.CLOUDS),
+                List.of(SettingGroup.SKY, SettingGroup.CLOUDS, SettingGroup.HELD_LIGHTS),
                 RtxSettingsCategoryScreen.resettableGroups(SettingCategory.LIGHTING));
     }
 }
