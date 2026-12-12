@@ -82,10 +82,16 @@ A sidecar is read from its file and is not a texture of its own. Minecraft
 would stitch it into the atlas beside the texture it describes, where its
 colours blend into its neighbours once a surface is far enough away to be read
 from a coarse mip level, so the mod keeps sidecars out of every atlas
-(`LabPBRSidecarFilter`). The rule goes by name: where `stone.png` is in an
-atlas, `stone_n.png`, `stone_s.png`, and `stone_sss.png` are its sidecars, and
-a model cannot use one of them as a texture. A suffixed texture with no base
-beside it, such as a `pipe_n.png` without a `pipe.png`, is left alone.
+(`LabPBRSidecarFilter`). The rule goes by name and file: a suffixed sprite is
+kept out of an atlas only when another sprite in that same atlas has the base
+name and a directory source in that atlas maps the suffixed sprite to a real
+texture file (`textures/<source>/<name without prefix>.png`). The filter runs for
+every atlas, including those whose directory source has an empty prefix such
+as particles. A sidecar cannot be used as a model texture. A suffixed
+texture with no base beside it, such as a `pipe_n.png` without a `pipe.png`,
+is left alone, as is a colour sprite that only borrows a sidecar name: an
+atlas `single` alias such as `panel_n` for stone has no texture file of its
+own name behind it, so it stays a texture.
 
 ## Animated Textures
 

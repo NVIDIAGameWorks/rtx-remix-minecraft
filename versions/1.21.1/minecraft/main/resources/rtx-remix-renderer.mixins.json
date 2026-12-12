@@ -32,6 +32,7 @@
         "ClientWorldMixin",
         "CuboidMixin",
         "Deadmau5FeatureRendererMixin",
+        "DirectoryListerAccessor",
         "DownloadingTerrainScreenMixin",
         "EntityRenderDispatcherAccessor",
         "EntityRenderDispatcherMixin",
