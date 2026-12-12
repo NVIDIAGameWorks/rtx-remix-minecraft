@@ -98,6 +98,14 @@ public final class MinecraftRuntime {
     public static boolean shouldDrawVanillaParticles() {
         return !isRemixWorldRendering();
     }
+    /**
+     * Whether a block entity vanilla draws regardless of the view, such as a
+     * beacon, stays drawn where a loader would cull it against the frustum.
+     * A captured beam lights the scene from behind the camera too.
+     */
+    public static boolean shouldDrawOffScreenBlockEntities() {
+        return blockEntitiesEnabled && isRemixWorldRendering();
+    }
     public static void publishFeatureState(
             boolean rtx,
             boolean entities,
