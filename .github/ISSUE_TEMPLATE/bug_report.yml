@@ -50,7 +50,7 @@ body:
         The full file name from the mods folder in your game directory. For a
         manually installed release, it identifies the mod version, Minecraft
         version, loader, and architecture.
-      placeholder: rtx-remix-renderer-0.1.1-mc1.21.1-fabric-win64.jar
+      placeholder: rtx-remix-renderer-0.2.0-mc1.21.1-fabric-win64.jar
     validations:
       required: true
 
