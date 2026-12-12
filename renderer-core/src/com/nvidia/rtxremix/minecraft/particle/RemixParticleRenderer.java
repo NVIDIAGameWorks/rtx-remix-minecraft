@@ -9,6 +9,7 @@ import com.nvidia.rtxremix.InstanceInfoBlendEXT;
 import com.nvidia.rtxremix.MeshInfoSurfaceTriangles;
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.RemixException;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
 import com.nvidia.rtxremix.minecraft.asset.RemixMesh;
 import com.nvidia.rtxremix.minecraft.asset.RemixMeshStore;
@@ -31,6 +32,10 @@ import java.util.List;
  * <p>Each render bucket owns one mesh for particles that share material and
  * draw-state. Particle slots are kept dense, so mesh recreation and drawing
  * submit only the active particle range instead of the high-water capacity.
+ *
+ * <p>Vertices are written relative to the render origin the preparation was
+ * dispatched with, and each mesh is drawn translated from that origin to the
+ * current one.
  */
 public class RemixParticleRenderer {
 
@@ -43,17 +48,18 @@ public class RemixParticleRenderer {
     private static final int VERTEX_BYTES_PER_PARTICLE =
             ParticleQuadWriter.VERTEX_BYTES_PER_PARTICLE;
 
-    private static final float[] IDENTITY_TRANSFORM = {
-            1f, 0f, 0f, 0f,
-            0f, 1f, 0f, 0f,
-            0f, 0f, 1f, 0f
-    };
-
     private static final int BLEND_PARTICLE = 1;
     private static final int BLEND_TERRAIN = 2;
 
     private final RemixAPI api;
+    private final RenderOrigin renderOrigin;
     private final HashMap<BucketKey, DynamicBucket> buckets = new HashMap<>();
+    /** Instance transform the meshes are drawn with; only its translation changes. Render thread only. */
+    private final float[] drawTransform = {
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f
+    };
 
     private InstanceInfoBlendEXT blendExt;
     private long pNext;
@@ -69,6 +75,10 @@ public class RemixParticleRenderer {
     private int lastCapacityCount;
     private int lastMeshUpdateCount;
     private long frameCounter;
+    /** The render origin the preparation in progress writes vertices relative to. Worker only. */
+    private double preparationOriginX;
+    private double preparationOriginY;
+    private double preparationOriginZ;
 
     private int particlesThisFrame;
     private int newSlotsThisFrame;
@@ -76,8 +86,10 @@ public class RemixParticleRenderer {
     private int capacityGrowsThisFrame;
     private int meshUpdatesThisFrame;
 
-    public RemixParticleRenderer(RemixAPI api) {
+    /** @param renderOrigin origin that particle meshes are drawn relative to */
+    public RemixParticleRenderer(RemixAPI api, RenderOrigin renderOrigin) {
         this.api = api;
+        this.renderOrigin = renderOrigin;
     }
 
     private void ensureBlendExts() {
@@ -91,9 +103,17 @@ public class RemixParticleRenderer {
         }
     }
 
-    /** Starts one worker-side particle capture. */
-    public long beginPreparation() {
+    /**
+     * Starts one worker-side particle capture.
+     *
+     * <p>The worker must not read {@link RenderOrigin}. The render thread passes in the
+     * origin's coordinates, and the captured vertices are written relative to them.
+     */
+    public long beginPreparation(double originX, double originY, double originZ) {
         long frame = ++frameCounter;
+        preparationOriginX = originX;
+        preparationOriginY = originY;
+        preparationOriginZ = originZ;
         resetFrameStats();
         return frame;
     }
@@ -144,12 +164,12 @@ public class RemixParticleRenderer {
         ParticleQuadWriter.write(
                 bucket.vertexBuffer,
                 slot,
-                previousX,
-                previousY,
-                previousZ,
-                x,
-                y,
-                z,
+                previousX - preparationOriginX,
+                previousY - preparationOriginY,
+                previousZ - preparationOriginZ,
+                x - preparationOriginX,
+                y - preparationOriginY,
+                z - preparationOriginZ,
                 previousAngle,
                 angle,
                 scale,
@@ -180,7 +200,8 @@ public class RemixParticleRenderer {
                 if (bucket.dirty) {
                     meshUpdatesThisFrame++;
                     if (bucket.liveCount > 0) {
-                        meshData = prepareMeshData(bucket.vertexBuffer, bucket.indexBuffer, bucket.liveCount);
+                        meshData = prepareMeshData(bucket.vertexBuffer, bucket.indexBuffer, bucket.liveCount,
+                                preparationOriginX, preparationOriginY, preparationOriginZ);
                     }
                 }
                 try {
@@ -227,7 +248,10 @@ public class RemixParticleRenderer {
 
                 if (api != null && bucket.liveCount > 0
                         && bucket.mesh != null && !bucket.mesh.isDeleted()) {
-                    api.drawInstance(bucket.mesh.getHandle(), IDENTITY_TRANSFORM,
+                    drawTransform[3] = renderOrigin.relativeX(bucket.meshOriginX);
+                    drawTransform[7] = renderOrigin.relativeY(bucket.meshOriginY);
+                    drawTransform[11] = renderOrigin.relativeZ(bucket.meshOriginZ);
+                    api.drawInstance(bucket.mesh.getHandle(), drawTransform,
                             bucket.categoryFlags, 1, drawPNext(bucket.blendKind));
                     draws++;
                     activeQuads += bucket.liveCount;
@@ -303,13 +327,17 @@ public class RemixParticleRenderer {
 
     private static PreparedMeshData prepareMeshData(ByteBuffer vertices,
                                                     ByteBuffer indices,
-                                                    int particleCount) {
+                                                    int particleCount,
+                                                    double originX,
+                                                    double originY,
+                                                    double originZ) {
         int vertexBytes = particleCount * VERTEX_BYTES_PER_PARTICLE;
         int indexBytes = particleCount * INDICES_PER_PARTICLE * Integer.BYTES;
         ByteBuffer vertexSnapshot = copyPrefix(vertices, vertexBytes);
         try {
             ByteBuffer indexSnapshot = copyPrefix(indices, indexBytes);
-            return new PreparedMeshData(vertexSnapshot, indexSnapshot, particleCount);
+            return new PreparedMeshData(vertexSnapshot, indexSnapshot, particleCount,
+                    originX, originY, originZ);
         } catch (RuntimeException | Error e) {
             DirectBufferPool.release(vertexSnapshot);
             throw e;
@@ -472,11 +500,22 @@ public class RemixParticleRenderer {
         private ByteBuffer vertices;
         private ByteBuffer indices;
         private final int particleCount;
+        /**
+         * The render origin the vertices are relative to. Every live slot is rewritten in the
+         * frame that snapshots it, so one origin holds for all of them.
+         */
+        private final double originX;
+        private final double originY;
+        private final double originZ;
 
-        private PreparedMeshData(ByteBuffer vertices, ByteBuffer indices, int particleCount) {
+        private PreparedMeshData(ByteBuffer vertices, ByteBuffer indices, int particleCount,
+                                 double originX, double originY, double originZ) {
             this.vertices = vertices;
             this.indices = indices;
             this.particleCount = particleCount;
+            this.originX = originX;
+            this.originY = originY;
+            this.originZ = originZ;
         }
 
         RemixMesh takeMesh(RemixMaterial material) {
@@ -559,6 +598,13 @@ public class RemixParticleRenderer {
         Slot[] slots;
         RemixParticleStateAccess[] particlesBySlot;
         RemixMesh mesh;
+        /**
+         * The render origin {@link #mesh}'s vertices are relative to. It can predate the
+         * current origin when a failed recreation keeps an older mesh.
+         */
+        double meshOriginX;
+        double meshOriginY;
+        double meshOriginZ;
         RemixMesh failedReplacement;
         ByteBuffer vertexBuffer;
         ByteBuffer indexBuffer;
@@ -743,6 +789,9 @@ public class RemixParticleRenderer {
                 }
             }
             mesh = newMesh;
+            meshOriginX = preparedMesh.originX;
+            meshOriginY = preparedMesh.originY;
+            meshOriginZ = preparedMesh.originZ;
             dirty = false;
         }
 

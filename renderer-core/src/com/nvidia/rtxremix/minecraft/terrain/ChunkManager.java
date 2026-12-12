@@ -8,6 +8,7 @@ import com.nvidia.rtxremix.core.terrain.TerrainCategory;
 import com.nvidia.rtxremix.core.terrain.TerrainMaterialSet;
 import com.nvidia.rtxremix.core.terrain.TerrainProfile;
 import com.nvidia.rtxremix.core.terrain.TerrainSectionData;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.util.DirectBufferPool;
 import com.nvidia.rtxremix.minecraft.terrain.capture.SectionMeshData;
 import com.nvidia.rtxremix.minecraft.terrain.capture.DirectQuadWriter;
@@ -165,13 +166,15 @@ public class ChunkManager {
 
     // --- construction ---
 
-    public ChunkManager(Host host) {
+    /** @param renderOrigin origin that terrain pages and lights are submitted relative to */
+    public ChunkManager(Host host, RenderOrigin renderOrigin) {
         this.host = host;
         lightReachThreshold = TerrainLight.thresholdFor(
                 DEFAULT_LIGHT_REACH_BLOCKS, host.torchReferencePower());
         terrain = new TerrainState(DEFAULT_LIGHT_CULL_CHUNKS * 16);
         columnPublication = new ColumnPublicationOrchestrator(
                 terrain,
+                renderOrigin,
                 new ColumnPublicationOrchestrator.Reporter() {
                     @Override
                     public void error(String message, Throwable failure) {
@@ -180,6 +183,7 @@ public class ChunkManager {
                 });
         lightReconciler = new TerrainLightReconciler(
                 terrain,
+                renderOrigin,
                 new TerrainLightReconciler.Resolver() {
                     @Override
                     public TerrainLightReconciler.Radiance radiance(LightEntry entry) {

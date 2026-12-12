@@ -242,6 +242,8 @@ public final class RemixBridge {
     /** @param materialHandle 0 to clear the medium for the current frame */
     public static native int setCameraMediumMaterial(long materialHandle);
 
+    public static native int setWorldOrigin(double x, double y, double z);
+
     // ─── instances ───────────────────────────────────────────────────────
 
     /** @param pNext C-allocated extension chain (BlendEXT → BoneEXT → …) */

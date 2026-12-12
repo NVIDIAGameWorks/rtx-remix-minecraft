@@ -5,6 +5,7 @@
 package com.nvidia.rtxremix.minecraft.terrain;
 
 import com.nvidia.rtxremix.LightInfo;
+import com.nvidia.rtxremix.minecraft.RenderOrigin;
 import com.nvidia.rtxremix.minecraft.asset.RemixLight;
 import com.nvidia.rtxremix.minecraft.asset.RemixLightStore;
 import com.nvidia.rtxremix.minecraft.light.BlockLightInfoFactory;
@@ -29,6 +30,7 @@ public final class TerrainLightReconciler {
             256L, Long.getLong("rtxremix.chunk.maxPendingLightOps", 4096L));
 
     private final TerrainState terrain;
+    private final RenderOrigin renderOrigin;
     private final Resolver resolver;
     private final Reporter reporter;
     private final ArrayDeque<WorkItem> workQueue = new ArrayDeque<WorkItem>();
@@ -38,9 +40,14 @@ public final class TerrainLightReconciler {
     private boolean backpressured;
     private long lastFailureLogNanos;
 
+    /** @param renderOrigin origin that created and updated lights are positioned relative to */
     public TerrainLightReconciler(
-            TerrainState terrain, Resolver resolver, Reporter reporter) {
+            TerrainState terrain,
+            RenderOrigin renderOrigin,
+            Resolver resolver,
+            Reporter reporter) {
         this.terrain = terrain;
+        this.renderOrigin = renderOrigin;
         this.resolver = resolver;
         this.reporter = reporter;
     }
@@ -282,7 +289,7 @@ public final class TerrainLightReconciler {
             LightEntry incoming = mutation.incoming;
             Radiance radiance = resolver.radiance(incoming);
             LightInfo info = BlockLightInfoFactory.build(
-                    incoming, radiance.r(), radiance.g(), radiance.b());
+                    incoming, renderOrigin, radiance.r(), radiance.g(), radiance.b());
             RemixLight light = new RemixLight(info, null);
             RemixLightStore.get().create(light);
             TerrainLight record = new TerrainLight(light);
@@ -313,7 +320,7 @@ public final class TerrainLightReconciler {
             LightEntry incoming = mutation.incoming;
             Radiance radiance = resolver.radiance(incoming);
             LightInfo info = BlockLightInfoFactory.build(
-                    incoming, radiance.r(), radiance.g(), radiance.b());
+                    incoming, renderOrigin, radiance.r(), radiance.g(), radiance.b());
             RemixLightStore.get().update(mutation.existing, info);
             record.place(
                     incoming.x(),
@@ -383,6 +390,10 @@ public final class TerrainLightReconciler {
 
     private static int bits(float value) {
         return Float.floatToIntBits(value);
+    }
+
+    private static int bits(double value) {
+        return Double.hashCode(value);
     }
 
     private static final class RetireTask implements WorkItem {

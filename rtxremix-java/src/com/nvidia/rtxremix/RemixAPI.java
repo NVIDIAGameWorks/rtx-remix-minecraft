@@ -608,6 +608,22 @@ public class RemixAPI {
         }
     }
 
+    /**
+     * Sets the world origin that positions in later calls are relative to. The runtime moves
+     * everything submitted before the call by the difference, so it stays in place in the world
+     * and nothing needs resubmitting.
+     *
+     * @throws RemixException with {@link ErrorCode#NOT_SUPPORTED} when the runtime's scene
+     *         configuration cannot move retained state
+     */
+    public void setWorldOrigin(double x, double y, double z) {
+        checkInitialized();
+        int result = RemixBridge.setWorldOrigin(x, y, z);
+        if (result != ErrorCode.SUCCESS) {
+            throw new RemixException("SetWorldOrigin failed", result);
+        }
+    }
+
     // ─── instances ───────────────────────────────────────────────────────
 
     /**

@@ -9,7 +9,8 @@ import com.nvidia.rtxremix.minecraft.asset.RemixLight;
 /**
  * One terrain block light as the draw loop sees it: the native handle plus
  * the position and power the reach cull needs, which the {@link RemixLight}
- * itself no longer holds after creation.
+ * itself no longer holds after creation. The position is in world
+ * coordinates, like the camera it is compared against.
  *
  * <p>Render-thread only. The drawn-frame stamp is written only when the light
  * is visited, so a light skipped wholesale by the column or section gates
@@ -26,7 +27,7 @@ public final class TerrainLight {
     private static final float HYSTERESIS = 1.5f;
 
     public final RemixLight light;
-    private float x, y, z;
+    private double x, y, z;
     private float power;
     private long lastDrawnFrame = Long.MIN_VALUE;
 
@@ -35,7 +36,7 @@ public final class TerrainLight {
     }
 
     /** Records where the light is and how much it emits; called at create and update. */
-    public void place(float x, float y, float z, float power) {
+    public void place(double x, double y, double z, float power) {
         this.x = x;
         this.y = y;
         this.z = z;

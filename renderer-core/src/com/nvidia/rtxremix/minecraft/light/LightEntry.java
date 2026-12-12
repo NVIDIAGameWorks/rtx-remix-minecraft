@@ -8,15 +8,19 @@ import com.nvidia.rtxremix.minecraft.terrain.BlockLightKey;
 
 /**
  * Resolved block-attached light discovered during chunk iteration.
+ *
+ * <p>The position is in world coordinates and stays in double precision until the
+ * render origin is subtracted from it, so it keeps its sub-block offset anywhere
+ * in the world.
  */
 public final class LightEntry {
     private final BlockLightKey key;
     private final int lightLevel;
     private final int sourceToken;
     private final LightShape shape;
-    private final float x;
-    private final float y;
-    private final float z;
+    private final double x;
+    private final double y;
+    private final double z;
     private final float colorR;
     private final float colorG;
     private final float colorB;
@@ -54,7 +58,7 @@ public final class LightEntry {
     private LightEntry(
             BlockLightKey key, int lightLevel, int sourceToken,
             LightShape shape,
-            float x, float y, float z,
+            double x, double y, double z,
             float colorR, float colorG, float colorB, boolean hasColor,
             float intensity, boolean hasIntensity, float radius,
             float axisX, float axisY, float axisZ, float axisLength,
@@ -108,7 +112,7 @@ public final class LightEntry {
     public static LightEntry sphere(
                                     BlockLightKey key, int lightLevel,
                                     int sourceToken,
-                                    float x, float y, float z,
+                                    double x, double y, double z,
                                     float radius,
                                     ColorOverride color,
                                     Float intensity,
@@ -131,7 +135,7 @@ public final class LightEntry {
     public static LightEntry shapedSphere(
                                           BlockLightKey key, int lightLevel,
                                           int sourceToken,
-                                          float x, float y, float z,
+                                          double x, double y, double z,
                                           float radius,
                                           ColorOverride color,
                                           Float intensity,
@@ -153,7 +157,7 @@ public final class LightEntry {
     public static LightEntry cylinder(
                                       BlockLightKey key, int lightLevel,
                                       int sourceToken,
-                                      float x, float y, float z,
+                                      double x, double y, double z,
                                       float radius,
                                       float axisX, float axisY, float axisZ,
                                       float axisLength,
@@ -171,7 +175,7 @@ public final class LightEntry {
     public static LightEntry rect(
                                   BlockLightKey key, int lightLevel,
                                   int sourceToken,
-                                  float x, float y, float z,
+                                  double x, double y, double z,
                                   float xAxisX, float xAxisY, float xAxisZ, float xSize,
                                   float yAxisX, float yAxisY, float yAxisZ, float ySize,
                                   float directionX, float directionY, float directionZ,
@@ -189,7 +193,7 @@ public final class LightEntry {
     public static LightEntry disk(
                                   BlockLightKey key, int lightLevel,
                                   int sourceToken,
-                                  float x, float y, float z,
+                                  double x, double y, double z,
                                   float xAxisX, float xAxisY, float xAxisZ, float xRadius,
                                   float yAxisX, float yAxisY, float yAxisZ, float yRadius,
                                   float directionX, float directionY, float directionZ,
@@ -212,7 +216,7 @@ public final class LightEntry {
                                    BlockLightKey key, int lightLevel,
                                    int sourceToken,
                                    LightShape shape,
-                                   float x, float y, float z,
+                                   double x, double y, double z,
                                    ColorOverride color,
                                    Float intensity,
                                    float radius,
@@ -264,9 +268,9 @@ public final class LightEntry {
     public int lightLevel() { return lightLevel; }
     public int sourceToken() { return sourceToken; }
     public LightShape shape() { return shape; }
-    public float x() { return x; }
-    public float y() { return y; }
-    public float z() { return z; }
+    public double x() { return x; }
+    public double y() { return y; }
+    public double z() { return z; }
     public float colorR() { return colorR; }
     public float colorG() { return colorG; }
     public float colorB() { return colorB; }

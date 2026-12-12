@@ -28,8 +28,8 @@ import java.util.function.Function;
 /**
  * Merges the section captures from one chunk column into category-specific,
  * byte-capped {@link RemixMesh} pages. Captured vertices are section-local;
- * the builder offsets them into column-local space and the instance transform
- * places each page in world space.
+ * the builder offsets them into column-local X and Z and world Y, and the
+ * instance transform places each page relative to the render origin.
  */
 public final class BlockMeshBuilder {
 

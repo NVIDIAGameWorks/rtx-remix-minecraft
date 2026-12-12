@@ -143,6 +143,7 @@ their distance.
 | `rtxremix.debug.entityTypeSummary` | Enable a periodic per-entity-type capture summary in the log. It costs a map probe per entity per frame and a sort and format pass on the render thread, so it is a diagnostic, not a setting | `RemixEntityPass` |
 | `rtxremix.forwardRemixFaults` | Hand a fatal native fault inside a Remix call to the runtime's crash reporter, on x64. Set to false to leave it to HotSpot, whose `hs_err_pid*.log` keeps the Java frames that led to the call; the runtime then sends no report | `RemixRenderer` |
 | `rtxremix.debug.faultInRemixCall` | Crash the game after 120 presented frames to check crash reporting. `runtime` faults inside `d3d9.dll` during a Remix call on the render thread, which the runtime's crash reporter should catch; `jvm` faults inside `jvm.dll` under the same call, which HotSpot should still report in `hs_err_pid*.log`. Set `RTX_SENTRY_TEST_DSN` to an unreachable endpoint to keep the report on disk under `rtx-remix\logs\.sentry-native\` | `RemixRenderer` |
+| `rtxremix.renderOrigin` | Submit positions relative to a render origin near the camera, so they stay precise far from the world's zero. Set to false to submit world coordinates, to tell a distance-dependent artifact from one the origin introduces | `RenderOrigin` |
 
 Tracy zones only appear when the staged runtime was built with Tracy support.
 JFR works with any runtime.

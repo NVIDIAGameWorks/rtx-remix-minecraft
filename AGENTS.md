@@ -340,8 +340,16 @@ diluting the sampler's candidate pool.
   (`BlockDataQueue`, `ChunkManager`).
 - A retained instance is submitted where it is created or mutated, never once
   per frame (`ChunkManager`, `RemixEntitySubmitter`).
-- A prepared particle payload holds world-space vertices and a live bucket, so
-  every path that suspends or tears down rendering discards it rather than
+- Every position submitted to Remix is relative to `RenderOrigin`, subtracted
+  in double precision before the cast to float. Workers keep world or local
+  coordinates and never read the origin; work prepared off the render thread
+  copies the origin it used (`RenderOrigin`, `RemixParticleRenderer`).
+- The render origin moves only in `RemixRenderer.beginWorldRenderFrame`, before
+  anything of the frame is submitted, because the runtime's `SetWorldOrigin`
+  moves everything submitted before the call and nothing after it.
+- A prepared particle payload holds one frame's vertices, relative to the
+  render origin it was prepared with, and a live bucket, so every path that
+  suspends or tears down rendering discards it rather than
   publishing it, including a world swap that keeps the connection alive
   (`RemixParticleRenderer`).
 - A coplanar decal stack, such as a banner's pattern layers, is one mesh in

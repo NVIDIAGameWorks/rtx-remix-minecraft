@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>Positions are section-local. The column mesh builder adds each section's
  * offset within the column, and the Remix instance transform places the
- * finished column mesh in world space.
+ * finished column mesh relative to the render origin.
  *
  * <p>The vertex buffers live in {@link DirectBufferPool} memory rather than on
  * the Java heap: a loaded world retains one of these per section for column
