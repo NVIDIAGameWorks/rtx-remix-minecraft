@@ -18,10 +18,12 @@ import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.spongepowered.asm.mixin.Final;
@@ -73,6 +75,27 @@ abstract class WorldRendererNeoForgeMixin {
                     consumer,
                     modelData);
         }
+    }
+
+    /**
+     * NeoForge tests every block entity's render bounds against the frustum,
+     * the global ones included, which vanilla draws wherever the camera looks.
+     * The second call in {@code renderLevel} is the global loop.
+     */
+    @WrapOperation(
+            method = "renderLevel",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/neoforged/neoforge/client/ClientHooks;isBlockEntityRendererVisible(Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher;Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/client/renderer/culling/Frustum;)Z",
+                    ordinal = 1),
+            remap = false)
+    private boolean rtxremix$drawGlobalBlockEntitiesOffScreen(
+            BlockEntityRenderDispatcher dispatcher,
+            BlockEntity blockEntity,
+            Frustum frustum,
+            Operation<Boolean> original) {
+        return MinecraftRuntime.shouldDrawOffScreenBlockEntities()
+                || original.call(dispatcher, blockEntity, frustum);
     }
 
     @Redirect(

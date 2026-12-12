@@ -301,7 +301,10 @@ keyed by owner, category, layer, and part; strips and beams stream transient
 meshes per frame. The vanilla beacon beam is an emissive surface, not a light:
 its translucent glow blends as `EMISSIVE` and its opaque core stays alpha-tested
 as `EMISSIVE_CUTOUT`, so the core still occludes where the beam runs through
-glass (`RenderLayerUtils`). `RemixBlockDamagePass` submits static terrain
+glass (`RenderLayerUtils`). While capture is on, a block entity vanilla draws
+regardless of the view stays drawn on NeoForge, which would otherwise cull it
+against the frustum and put out an out-of-view beam's light
+(`WorldRendererNeoForgeMixin`). `RemixBlockDamagePass` submits static terrain
 damage decals.
 `CopperBeaconBlockEntityRenderer` submits the articulated beacon model; the
 mount stays in terrain. `CopperBeaconPose` is shared with the per-frame disk
