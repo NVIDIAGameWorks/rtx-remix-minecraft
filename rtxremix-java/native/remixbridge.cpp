@@ -653,7 +653,7 @@ bool setJavaInstanceField(JNIEnv *env, jclass java_class,
 template <>
 bool setJavaInstanceField(JNIEnv *env, jclass java_class,
                           jobject java_dstInstance, const char *java_fieldName,
-                          remixapi_TextureFormat *c_srcValue) {
+                          remixapi_ImageFormat *c_srcValue) {
   static_assert(sizeof(*c_srcValue) == sizeof(int32_t), "Size mismatch");
   return setJavaInstanceField<int32_t>(env, java_class, java_dstInstance,
                                        java_fieldName, (int32_t *)c_srcValue);
@@ -1144,7 +1144,7 @@ Java_com_nvidia_rtxremix_RemixBridge_createTextureFromMemory(JNIEnv* env, jclass
     info.pixelData = (const uint8_t*)env->GetDirectBufferAddress(pixelData);
     info.width     = (uint32_t)width;
     info.height    = (uint32_t)height;
-    info.format    = (remixapi_TextureFormat)format;
+    info.format    = (remixapi_ImageFormat)format;
     info.purpose   = (remixapi_TexturePurpose)purpose;
 
     remixapi_TextureHandle handle = nullptr;
@@ -1175,19 +1175,19 @@ Java_com_nvidia_rtxremix_RemixBridge_destroyTexture(JNIEnv*, jclass, jlong h)
     return (jint)remixCall([&] { return g_remix.DestroyTexture((remixapi_TextureHandle)(uintptr_t)h); });
 }
 
-// Returns bytes-per-pixel for a given remixapi_TextureFormat, or 0 for an
+// Returns bytes-per-pixel for a given remixapi_ImageFormat, or 0 for an
 // unrecognized format. Mirrors the table in the dxvk-side textureBytesPerPixel
 // helper; keep these in sync if the format enum grows.
-static uint32_t bytesPerPixel(remixapi_TextureFormat fmt) {
+static uint32_t bytesPerPixel(remixapi_ImageFormat fmt) {
     switch (fmt) {
-        case REMIXAPI_TEXTURE_FORMAT_RGBA8_UNORM:
-        case REMIXAPI_TEXTURE_FORMAT_RGBA8_SRGB:
-        case REMIXAPI_TEXTURE_FORMAT_BGRA8_UNORM:
-        case REMIXAPI_TEXTURE_FORMAT_BGRA8_SRGB:   return 4;
-        case REMIXAPI_TEXTURE_FORMAT_R8_UNORM:     return 1;
-        case REMIXAPI_TEXTURE_FORMAT_RG8_UNORM:    return 2;
-        case REMIXAPI_TEXTURE_FORMAT_RGBA16_SFLOAT: return 8;
-        case REMIXAPI_TEXTURE_FORMAT_RGBA32_SFLOAT: return 16;
+        case REMIXAPI_IMAGE_FORMAT_RGBA8_UNORM:
+        case REMIXAPI_IMAGE_FORMAT_RGBA8_SRGB:
+        case REMIXAPI_IMAGE_FORMAT_BGRA8_UNORM:
+        case REMIXAPI_IMAGE_FORMAT_BGRA8_SRGB:   return 4;
+        case REMIXAPI_IMAGE_FORMAT_R8_UNORM:     return 1;
+        case REMIXAPI_IMAGE_FORMAT_RG8_UNORM:    return 2;
+        case REMIXAPI_IMAGE_FORMAT_RGBA16_SFLOAT: return 8;
+        case REMIXAPI_IMAGE_FORMAT_RGBA32_SFLOAT: return 16;
         default: return 0;
     }
 }
@@ -1279,7 +1279,7 @@ Java_com_nvidia_rtxremix_RemixBridge_updateTextureFromMemory(JNIEnv* env, jclass
             return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
         }
 
-        uint32_t bpp = bytesPerPixel((remixapi_TextureFormat)formats[(size_t)i]);
+        uint32_t bpp = bytesPerPixel((remixapi_ImageFormat)formats[(size_t)i]);
         if (bpp == 0) {
             return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
         }
@@ -1324,7 +1324,7 @@ Java_com_nvidia_rtxremix_RemixBridge_updateTextureFromMemory(JNIEnv* env, jclass
         patch.height = (uint32_t)heights[(size_t)i];
         patch.pixelData = (const uint8_t*)pixelData;
         patch.rowPitch = (uint32_t)rowPitches[(size_t)i];
-        patch.format = (remixapi_TextureFormat)formats[(size_t)i];
+        patch.format = (remixapi_ImageFormat)formats[(size_t)i];
     }
 
     // Carve the flat patches[] buffer into per-entry sub-ranges. Entry pointers
