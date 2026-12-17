@@ -398,7 +398,8 @@ public class RemixAPI {
     }
 
     /**
-     * Fills a direct buffer with the canonical RG8 octahedral water-normal flipbook.
+     * Fills a direct buffer with the canonical RG8 water-normal flipbook, in the
+     * hemisphere octahedral encoding of {@link TexturePurpose#NORMAL_OTH}.
      *
      * @return native generation time in seconds
      */

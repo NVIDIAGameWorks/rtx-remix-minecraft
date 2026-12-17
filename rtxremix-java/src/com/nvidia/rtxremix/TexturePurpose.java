@@ -21,7 +21,11 @@ public final class TexturePurpose {
     /** Normal map in OpenGL convention (Y+ up): converted to octahedral internally */
     public static final int NORMAL_OGL = 3;
 
-    /** Normal map already in octahedral encoding (2-channel): used as-is */
+    /**
+     * Normal map already in the hemisphere octahedral encoding the runtime's
+     * material shaders read (2-channel): used as-is. With p the normal's x and y
+     * over the sum of its absolute components, a texel holds (p.x + p.y, p.x - p.y).
+     */
     public static final int NORMAL_OTH = 4;
 
     /** Height/displacement map: mip levels use max-reduction for hierarchical POM */
