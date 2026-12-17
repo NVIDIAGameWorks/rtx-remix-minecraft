@@ -69,7 +69,7 @@
 #define REMIXAPI_VERSION_GET_PATCH(version) (((uint64_t)(version)      ) & (uint64_t)0xFFFF)
 
 #define REMIXAPI_VERSION_MAJOR 0
-#define REMIXAPI_VERSION_MINOR 18
+#define REMIXAPI_VERSION_MINOR 19
 #define REMIXAPI_VERSION_PATCH 0
 
 
@@ -381,35 +381,41 @@ extern "C" {
     remixapi_MaterialHandle       handle,
     const remixapi_MaterialInfo*  info);
 
-  typedef enum remixapi_TextureFormat {
-    REMIXAPI_TEXTURE_FORMAT_RGBA8_UNORM    = 0,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_RGBA8_SRGB     = 1,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_BGRA8_UNORM    = 2,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_BGRA8_SRGB     = 3,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_R8_UNORM       = 4,  // 1 byte/pixel  (roughness, metallic, height)
-    REMIXAPI_TEXTURE_FORMAT_RG8_UNORM      = 5,  // 2 bytes/pixel (normal XY)
-    REMIXAPI_TEXTURE_FORMAT_RGBA16_SFLOAT  = 6,  // 8 bytes/pixel (HDR half-float)
-    REMIXAPI_TEXTURE_FORMAT_RGBA32_SFLOAT  = 7,  // 16 bytes/pixel (HDR full-float)
-    REMIXAPI_TEXTURE_FORMAT_R32_SFLOAT     = 8,  // 4 bytes/pixel (single-channel float)
-  } remixapi_TextureFormat;
+  // Each value equals the matching VkFormat value. Zero is undefined and rejected.
+  typedef enum remixapi_ImageFormat {
+    REMIXAPI_IMAGE_FORMAT_UNDEFINED      = 0,
+    REMIXAPI_IMAGE_FORMAT_R8_UNORM       = 9,
+    REMIXAPI_IMAGE_FORMAT_RG8_UNORM      = 16,
+    REMIXAPI_IMAGE_FORMAT_RGBA8_UNORM    = 37,
+    REMIXAPI_IMAGE_FORMAT_RGBA8_SRGB     = 43,
+    REMIXAPI_IMAGE_FORMAT_BGRA8_UNORM    = 44,
+    REMIXAPI_IMAGE_FORMAT_BGRA8_SRGB     = 50,
+    REMIXAPI_IMAGE_FORMAT_RGBA16_SFLOAT  = 97,
+    REMIXAPI_IMAGE_FORMAT_R32_SFLOAT     = 100,
+    REMIXAPI_IMAGE_FORMAT_RGBA32_SFLOAT  = 109,
+  } remixapi_ImageFormat;
 
-  // Describes how the texture will be used, affecting mip generation, encoding conversion,
-  // and sampling behavior. Format (SRGB vs UNORM etc.) controls bit interpretation;
-  // purpose controls processing semantics.
+  // Sets how Remix converts the pixels and generates the mips.
+  // The format alone decides how the bits are read, for example whether sRGB values are decoded.
   typedef enum remixapi_TexturePurpose {
-    // Color/albedo/emissive: standard linear mip filtering
+    // Albedo and emissive colors, whose mips average the texels.
     REMIXAPI_TEXTURE_PURPOSE_COLOR       = 0,
-    // Linear data (roughness, metallic, opacity): linear mip filtering, no sRGB
+    // Linear values, such as roughness, metallic and opacity. Select a format without sRGB for them.
     REMIXAPI_TEXTURE_PURPOSE_DATA        = 1,
-    // Normal map in DirectX convention (Y+ points down): converted to octahedral internally
+    // A normal map whose Y points down, as in DirectX. Remix converts it to the octahedral encoding.
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_DX   = 2,
-    // Normal map in OpenGL convention (Y+ points up): converted to octahedral internally
+    // A normal map whose Y points up, as in OpenGL. Remix converts it to the octahedral encoding.
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_OGL  = 3,
-    // Normal map already in octahedral encoding (2-channel): used as-is
+    // A normal map in the two-channel octahedral encoding, which Remix uses as it is.
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_OTH  = 4,
-    // Height/displacement map: mip levels store max values for hierarchical POM raymarching
+    // A height map for parallax occlusion mapping. Each mip keeps the highest value of its 2x2 block.
     REMIXAPI_TEXTURE_PURPOSE_HEIGHTMAP   = 5,
   } remixapi_TexturePurpose;
+
+  typedef enum remixapi_TextureFromMemoryFlagBit {
+    REMIXAPI_TEXTURE_FROM_MEMORY_BIT_NO_MIPMAPS = 1 << 0,
+  } remixapi_TextureFromMemoryFlagBit;
+  typedef uint32_t remixapi_TextureFromMemoryFlags;
 
   typedef struct remixapi_TextureFromMemoryInfo {
     remixapi_StructType      sType;
@@ -418,13 +424,14 @@ extern "C" {
     const uint8_t*           pixelData;
     uint32_t                 width;
     uint32_t                 height;
-    remixapi_TextureFormat   format;
-    remixapi_TexturePurpose  purpose;  // How to process mips and sample this texture
+    remixapi_ImageFormat     format;
+    remixapi_TexturePurpose  purpose;
+    uint32_t                 rowPitch;
+    remixapi_TextureFromMemoryFlags flags;
   } remixapi_TextureFromMemoryInfo;
 
-  // A single sub-region patch applied to a target texture's mip 0. Pixel
-  // data must be in the destination texture's format (no conversion is
-  // performed at upload time; see remixapi_UpdateTextureFromMemory).
+  // Describes a rectangle in mip level zero. A zero rowPitch means tightly packed rows.
+  // The format must match the destination image.
   typedef struct remixapi_TexturePatch {
     uint32_t dstX;
     uint32_t dstY;
@@ -432,23 +439,16 @@ extern "C" {
     uint32_t height;
     const uint8_t* pixelData;
     uint32_t rowPitch;
-    remixapi_TextureFormat format;
+    remixapi_ImageFormat format;
   } remixapi_TexturePatch;
 
-  // A batch entry groups one or more patches targeting the same texture.
-  // The runtime applies all patches in an entry, then regenerates the mip
-  // chain for that texture (scoped to the union of patch rects to keep
-  // cost proportional to changed pixels, not texture size).
+  // Patches run in order. Remix regenerates affected mips once per entry.
   typedef struct remixapi_TextureBatchEntry {
     remixapi_TextureHandle        handle;
     uint32_t                      patchCount;
     const remixapi_TexturePatch*  patches;
   } remixapi_TextureBatchEntry;
 
-  // Multi-handle batch info. A single remixapi_UpdateTextureFromMemory call
-  // can target any number of textures by supplying multiple entries; this
-  // amortizes API-crossing cost and lets the runtime coalesce work for
-  // callers that update several related atlases per frame.
   typedef struct remixapi_TexturePatchInfo {
     remixapi_StructType                sType;
     void*                              pNext;
@@ -456,6 +456,15 @@ extern "C" {
     const remixapi_TextureBatchEntry*  entries;
   } remixapi_TexturePatchInfo;
 
+  // Copies all pixels before returning. Only memory textures without normal map conversion accept patches.
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_UpdateTextureFromMemory)(
+    const remixapi_TexturePatchInfo* info);
+
+  // Copies the pixels and returns 'hash' as the texture handle. By default, Remix generates all mip levels.
+  // 'pixelData' holds 'height' rows of 'width' pixels, which start 'rowPitch' bytes apart.
+  // Each successful call needs its own DestroyTexture call.
+  // Handles share one value space with CreateTextureFromFile. A 'hash' that is already a handle replaces its texture.
+  // Returns REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS for the arguments that RemixSDK.md rejects under Resources, Texture.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_CreateTextureFromMemory)(
     const remixapi_TextureFromMemoryInfo* info,
     remixapi_TextureHandle*               out_handle);
@@ -466,14 +475,10 @@ extern "C" {
     remixapi_Path                 filePath,
     remixapi_TextureHandle*       out_handle);
 
-  // Releases one CreateTextureFromFile call for the handle. The texture is removed with the last release.
-  // A texture from CreateTextureFromMemory holds a single reference, so one call removes it.
+  // Releases one CreateTextureFromFile or CreateTextureFromMemory call for the handle. The texture is removed with the last release.
   // Materials and lights that were created before keep the texture they looked up.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_DestroyTexture)(
     remixapi_TextureHandle        handle);
-
-  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_UpdateTextureFromMemory)(
-    const remixapi_TexturePatchInfo* info);
 
   typedef struct remixapi_HardcodedVertex {
     float    position[3];
@@ -1238,13 +1243,13 @@ extern "C" {
     uint64_t  allocationSize;             // interop image memory byte size
     int32_t   width;                      // interop image width
     int32_t   height;                     // interop image height
-    remixapi_TextureFormat interopImageFormat; // format of the interop image, translate to user app API
+    remixapi_ImageFormat interopImageFormat; // format of the interop image, translate to user app API
 
     uint64_t  depthImageMemory_Handle;    // Win32 HANDLE for read-only primary depth, or 0 if unavailable
     uint64_t  depthAllocationSize;        // depth image memory byte size
     int32_t   depthWidth;                 // primary depth width (may differ from color)
     int32_t   depthHeight;                // primary depth height (may differ from color)
-    remixapi_TextureFormat interopDepthImageFormat; // single-channel projected depth format
+    remixapi_ImageFormat interopDepthImageFormat; // single-channel projected depth format
   } remixapi_dxvk_InteropInfo;
 
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_dxvk_GetInteropInfo)(remixapi_dxvk_InteropInfo* out_info);
@@ -1304,10 +1309,10 @@ extern "C" {
     PFN_remixapi_SetConfigLayerBlending SetConfigLayerBlending;
     PFN_remixapi_ReleaseConfigLayer     ReleaseConfigLayer;
 
-    // Functions of private/minecraft-rtx2 that main does not have yet. They follow main's functions,
-    // so a client built against main's header gets the same layout.
     PFN_remixapi_CreateTextureFromMemory    CreateTextureFromMemory;
     PFN_remixapi_UpdateTextureFromMemory    UpdateTextureFromMemory;
+
+    // Minecraft extensions follow the functions shared with main.
     PFN_remixapi_dxvk_GetInteropInfo        dxvk_GetInteropInfo;
     PFN_remixapi_Submit                     Submit;
     PFN_remixapi_GetConfigVariableResolved  GetConfigVariableResolved;
