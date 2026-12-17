@@ -38,7 +38,7 @@ constexpr double kSpeed = 0.72;
 constexpr double kSpectrumPower = 4.2;
 constexpr double kSwellMetres = 3.0;
 constexpr double kRippleMetres = 0.016;
-constexpr double kSlopeRms = 0.0325;
+constexpr double kSlopeRms = 0.023;
 constexpr double kGravity = 9.81;
 constexpr double kPi = 3.141592653589793238462643383279502884;
 
@@ -346,12 +346,18 @@ void blockedTranspose(
     }
 }
 
+// The runtime's material shaders read a normal map as a hemisphere octahedral
+// encoding: with p the normal's x and y over the sum of its absolute
+// components, the texel holds (p.x + p.y, p.x - p.y). The normal of a surface
+// with slopes (sx, sy) is (-sx, -sy, 1) before normalization.
 #if defined(_M_X64)
 __declspec(noinline) void encodeOctahedralAvx2(
     const Complex* slopes,
     float* encoded,
     std::size_t pixels) {
     const __m256 signMask = _mm256_set1_ps(-0.0f);
+    const __m256 oddSignMask = _mm256_setr_ps(
+        0.0f, -0.0f, 0.0f, -0.0f, 0.0f, -0.0f, 0.0f, -0.0f);
     const __m256 one = _mm256_set1_ps(1.0f);
     for (std::size_t i = 0; i < pixels; i += 4) {
         const float* source = reinterpret_cast<const float*>(slopes + i);
@@ -359,7 +365,11 @@ __declspec(noinline) void encodeOctahedralAvx2(
         const __m256 absolute = _mm256_andnot_ps(signMask, values);
         const __m256 swapped = _mm256_permute_ps(absolute, 0xB1);
         const __m256 denominator = _mm256_add_ps(_mm256_add_ps(absolute, swapped), one);
-        const __m256 result = _mm256_xor_ps(_mm256_div_ps(values, denominator), signMask);
+        const __m256 projected = _mm256_xor_ps(_mm256_div_ps(values, denominator), signMask);
+        // Even lanes: p.y + p.x. Odd lanes: p.x - p.y.
+        const __m256 result = _mm256_add_ps(
+            _mm256_permute_ps(projected, 0xB1),
+            _mm256_xor_ps(projected, oddSignMask));
         _mm256_storeu_ps(encoded + 2 * i, result);
     }
     _mm256_zeroupper();
@@ -370,13 +380,19 @@ void encodeOctahedralNeon(
     float* encoded,
     std::size_t pixels) {
     const float32x4_t one = vdupq_n_f32(1.0f);
+    const float oddSignValues[4] = {1.0f, -1.0f, 1.0f, -1.0f};
+    const float32x4_t oddSign = vld1q_f32(oddSignValues);
     for (std::size_t i = 0; i < pixels; i += 2) {
         const float* source = reinterpret_cast<const float*>(slopes + i);
         const float32x4_t values = vld1q_f32(source);
         const float32x4_t absolute = vabsq_f32(values);
         const float32x4_t swapped = vrev64q_f32(absolute);
         const float32x4_t denominator = vaddq_f32(vaddq_f32(absolute, swapped), one);
-        vst1q_f32(encoded + 2 * i, vnegq_f32(vdivq_f32(values, denominator)));
+        const float32x4_t projected = vnegq_f32(vdivq_f32(values, denominator));
+        // Even lanes: p.y + p.x. Odd lanes: p.x - p.y.
+        vst1q_f32(
+            encoded + 2 * i,
+            vaddq_f32(vrev64q_f32(projected), vmulq_f32(projected, oddSign)));
     }
 }
 #endif
@@ -435,10 +451,10 @@ void frameEncoding(
         const float sx = transformed[i].real();
         const float sy = transformed[i].imag();
         const float denominator = std::abs(sx) + std::abs(sy) + 1.0f;
-        const float ox = -sx / denominator;
-        const float oy = -sy / denominator;
-        image.xy[2 * i] = ox;
-        image.xy[2 * i + 1] = oy;
+        const float px = -sx / denominator;
+        const float py = -sy / denominator;
+        image.xy[2 * i] = px + py;
+        image.xy[2 * i + 1] = px - py;
     }
 }
 
