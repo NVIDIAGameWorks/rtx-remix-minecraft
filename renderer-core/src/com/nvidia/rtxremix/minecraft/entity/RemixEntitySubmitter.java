@@ -1355,8 +1355,12 @@ public class RemixEntitySubmitter {
     }
 
     /**
-     * Decorations are already positioned just above the map by Minecraft, so they are
-     * no-offset decals rather than independent surfaces that can shadow the map below.
+     * Decorations are decals over the map rather than independent surfaces that can
+     * shadow it. Minecraft places them only a fraction of a map pixel above the map,
+     * which the first-person transform scales down to a gap the path tracer cannot
+     * resolve, so a held map's markers came and went with the view direction. They are
+     * offset decals, as block damage is: the runtime stands them off the map in world
+     * units, whatever the map's scale.
      *
      * <p>Geometry on the particle atlas is a held item's flame and smoke, the same quads
      * the particle pipeline streams for a placed torch. Told they are particles, the
@@ -1365,7 +1369,7 @@ public class RemixEntitySubmitter {
      */
     static int additionalCategoryFlagsForTexture(EntityTextureKey textureId) {
         if (MAP_DECORATIONS_ATLAS_TEXTURE.equals(textureId)) {
-            return InstanceCategoryBit.DECAL_NO_OFFSET;
+            return InstanceCategoryBit.DECAL_STATIC;
         }
         if (PARTICLE_ATLAS_ID.equals(textureId)) {
             return InstanceCategoryBit.PARTICLE;
