@@ -11,13 +11,22 @@ import com.nvidia.rtxremix.minecraft.asset.RemixMaterial;
  * in the renderer core so every loader routes identical geometry identically.
  */
 public interface TerrainMaterialSet {
+    /** Bucket for water that stays still, such as a cauldron's water level. */
+    String STILL_WATER_BUCKET = "water_still";
+
     RemixMaterial atlasMaterial(int layerType);
 
     RemixMaterial atlasSssMaterial(int layerType);
 
     RemixMaterial waterMaterial();
 
+    /** The water material without the animated wave normals of open water. */
+    RemixMaterial stillWaterMaterial();
+
     default RemixMaterial materialForBucket(String bucketKey) {
+        if (STILL_WATER_BUCKET.equals(bucketKey)) {
+            return stillWaterMaterial();
+        }
         boolean sss = bucketKey.endsWith("_sss");
         String baseName = sss
                 ? bucketKey.substring(0, bucketKey.length() - 4)
