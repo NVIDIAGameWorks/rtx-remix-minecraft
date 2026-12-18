@@ -5,6 +5,7 @@
 package com.nvidia.rtxremix.minecraft.terrain.capture;
 
 import com.nvidia.rtxremix.core.terrain.TerrainCategory;
+import com.nvidia.rtxremix.core.terrain.TerrainMaterialSet;
 import com.nvidia.rtxremix.core.terrain.TerrainProfile;
 import com.nvidia.rtxremix.core.terrain.TerrainRenderLayer;
 import com.nvidia.rtxremix.core.terrain.TerrainTexturePolicy;
@@ -298,6 +299,21 @@ public final class DirectQuadWriter {
                                 : HardcodedVertex.packHalf2x16(su1, sv1);
 
         bb.writeQuad(positions, 0, uvs, 0, nx, ny, nz, color, boundsMin, boundsMax);
+    }
+
+    /**
+     * Writes a water quad that stays still, such as a cauldron's water level,
+     * to its own bucket so it takes the water material without open water's
+     * animated wave normals.
+     */
+    public void writeStillWaterQuad(float[] positions, float[] uvs,
+                                    float nx, float ny, float nz,
+                                    int color, String renderLayer) {
+        int cat = isBlendedLayer(renderLayer) ? TerrainCategory.TRANSLUCENT
+                                              : TerrainCategory.SOLID;
+        BucketBuffer bb = getBucket(cat, TerrainMaterialSet.STILL_WATER_BUCKET);
+        bb.writeQuad(positions, 0, uvs, 0, nx, ny, nz, color,
+                HardcodedVertex.packHalf2x16(0, 0), HardcodedVertex.packHalf2x16(1, 1));
     }
 
     /**

@@ -94,6 +94,7 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
     private final List<RemixTexture> managedTextures = new ArrayList<>();
     private final List<RemixMaterial> managedMaterials = new ArrayList<>();
     private RemixMaterial waterSurfaceMaterial;
+    private RemixMaterial waterStillSurfaceMaterial;
     private RemixMaterial waterCameraMediumMaterial;
     private RemixTexture waterNormalTexture;
     private boolean initialized, initFailed;
@@ -689,6 +690,8 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
     private void destroyWaterMaterials() {
         destroyManagedMaterial(waterSurfaceMaterial);
         waterSurfaceMaterial = null;
+        destroyManagedMaterial(waterStillSurfaceMaterial);
+        waterStillSurfaceMaterial = null;
         destroyManagedMaterial(waterCameraMediumMaterial);
         waterCameraMediumMaterial = null;
     }
@@ -731,6 +734,19 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
                             .build())
                     .build());
 
+            // Contained water, such as a cauldron's, is still: the same
+            // surface without the animated wave normals.
+            waterStillSurfaceMaterial = createMaterialViaStore(MaterialInfo.builder()
+                    .albedoTexture(waterWhiteTexture.getHandle())
+                    .filterMode(1)
+                    .translucentExt(MaterialInfoTranslucentEXT.builder()
+                            .refractiveIndex(waterIor)
+                            .transmittanceColor(waterTransmittanceR, waterTransmittanceG, waterTransmittanceB)
+                            .transmittanceMeasurementDistance(waterTransmittanceDistance)
+                            .useDiffuseLayer(false)
+                            .build())
+                    .build());
+
             waterCameraMediumMaterial = createMaterialViaStore(MaterialInfo.builder()
                     .albedoTexture(waterWhiteTexture.getHandle())
                     .filterMode(1)
@@ -745,7 +761,8 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
                             .build())
                     .build());
 
-            if (waterSurfaceMaterial != null && waterCameraMediumMaterial != null) {
+            if (waterSurfaceMaterial != null && waterStillSurfaceMaterial != null
+                    && waterCameraMediumMaterial != null) {
                 LOGGER.info("Water surface and camera-medium materials created "
                                 + "(ior={}, surfaceTransmittance=({}, {}, {}), distance={}, "
                                 + "cameraTransmittance={}, cameraDistance={}, tileSize={})",
@@ -890,7 +907,8 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
             return false;
         }
         buildWaterMaterials();
-        return waterSurfaceMaterial != null && waterCameraMediumMaterial != null;
+        return waterSurfaceMaterial != null && waterStillSurfaceMaterial != null
+                && waterCameraMediumMaterial != null;
     }
 
     /** Returns the atlas-based material (no SSS) for the given layer type. */
@@ -911,6 +929,11 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
     @Override
     public RemixMaterial waterMaterial() {
         return getWaterSurfaceMaterial();
+    }
+
+    @Override
+    public RemixMaterial stillWaterMaterial() {
+        return waterStillSurfaceMaterial;
     }
 
     /** Returns the atlas-based SSS material for the given layer type, or null if none. */
@@ -1216,6 +1239,7 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
             destroyWaterResources(destroyPersistentWaterNormal);
         } else {
             waterSurfaceMaterial = null;
+            waterStillSurfaceMaterial = null;
             waterCameraMediumMaterial = null;
             waterWhiteTexture = null;
             if (destroyPersistentWaterNormal) {
