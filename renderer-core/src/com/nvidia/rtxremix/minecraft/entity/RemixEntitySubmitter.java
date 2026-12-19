@@ -1355,12 +1355,10 @@ public class RemixEntitySubmitter {
     }
 
     /**
-     * Decorations are decals over the map rather than independent surfaces that can
-     * shadow it. Minecraft places them only a fraction of a map pixel above the map,
-     * which the first-person transform scales down to a gap the path tracer cannot
-     * resolve, so a held map's markers came and went with the view direction. They are
-     * offset decals, as block damage is: the runtime stands them off the map in world
-     * units, whatever the map's scale.
+     * Decorations are already positioned just above the map by Minecraft, so they are
+     * no-offset decals rather than independent surfaces that can shadow the map below.
+     * That gap is too small to survive a held map's scale, so the mesh itself stands each
+     * decoration clear of the map; see {@link #decorationDepth}.
      *
      * <p>Geometry on the particle atlas is a held item's flame and smoke, the same quads
      * the particle pipeline streams for a placed torch. Told they are particles, the
@@ -1369,7 +1367,7 @@ public class RemixEntitySubmitter {
      */
     static int additionalCategoryFlagsForTexture(EntityTextureKey textureId) {
         if (MAP_DECORATIONS_ATLAS_TEXTURE.equals(textureId)) {
-            return InstanceCategoryBit.DECAL_STATIC;
+            return InstanceCategoryBit.DECAL_NO_OFFSET;
         }
         if (PARTICLE_ATLAS_ID.equals(textureId)) {
             return InstanceCategoryBit.PARTICLE;
@@ -1842,6 +1840,19 @@ public class RemixEntitySubmitter {
                 : shellLayer * SHELL_OFFSET;
     }
 
+    /**
+     * How far the {@code quadIndex}-th map decoration stands off the map beneath it.
+     * Minecraft separates a decoration from its map by a fraction of a map pixel, which
+     * a held map's first-person scale shrinks below what the path tracer resolves, so the
+     * marker and the map land at one depth and the winner changes with the view. Every
+     * decoration therefore stands at least one {@link #TEXT_QUAD_STEP} clear of the map
+     * along its normal, and each later decoration one step past the one before it, which
+     * keeps overlapping markers in paint order.
+     */
+    static float decorationDepth(int shellLayer, int quadIndex) {
+        return shellLayer * TEXT_LAYER_STEP + (quadIndex + 1) * TEXT_QUAD_STEP;
+    }
+
     /** Distance from a face's plane within which a vertex counts as standing on it, in blocks. */
     private static final float SHELL_PLANE_EPSILON = 1.0e-5f;
     /** Overshoot past a face's edges, as a fraction of the edge, within which a vertex still counts as on it. */
@@ -2047,6 +2058,19 @@ public class RemixEntitySubmitter {
         }
     }
 
+    /** Per-vertex displacement of map decorations: each quad stands clear of the map along its normal. */
+    private static void decorationOffsets(float[] nx, float[] ny, float[] nz,
+                                          int start, int count, int shellLayer,
+                                          float[] ox, float[] oy, float[] oz) {
+        for (int i = 0; i < count; i++) {
+            int source = start + i;
+            float depth = decorationDepth(shellLayer, i >> 2);
+            ox[i] = nx[source] * depth;
+            oy[i] = ny[source] * depth;
+            oz[i] = nz[source] * depth;
+        }
+    }
+
     private float[] shellOffsetX = new float[0];
     private float[] shellOffsetY = new float[0];
     private float[] shellOffsetZ = new float[0];
@@ -2057,6 +2081,7 @@ public class RemixEntitySubmitter {
                                           int vertCount,
                                           EntityTopology topology,
                                           boolean text,
+                                          boolean decoration,
                                           int shellLayer,
                                           RemixMaterial mat) {
         float[] cpx = consumer.getPx(), cpy = consumer.getPy(), cpz = consumer.getPz();
@@ -2067,7 +2092,7 @@ public class RemixEntitySubmitter {
         int[] boundsMax = consumer.getTexcoordBoundsMax();
 
         // Text steps its quads even on the base layer; anything else on the base layer stays put.
-        boolean offset = text || shellLayer > 0;
+        boolean offset = text || decoration || shellLayer > 0;
         if (offset) {
             if (shellOffsetX.length < vertCount) {
                 shellOffsetX = new float[vertCount];
@@ -2076,6 +2101,9 @@ public class RemixEntitySubmitter {
             }
             if (text) {
                 textOffsets(cnx, cny, cnz, sourceStart, vertCount, shellLayer,
+                        shellOffsetX, shellOffsetY, shellOffsetZ);
+            } else if (decoration) {
+                decorationOffsets(cnx, cny, cnz, sourceStart, vertCount, shellLayer,
                         shellOffsetX, shellOffsetY, shellOffsetZ);
             } else {
                 shellOffsets(cpx, cpy, cpz, cnx, cny, cnz, sourceStart, vertCount,
@@ -2231,6 +2259,7 @@ public class RemixEntitySubmitter {
         RemixMeshSurface surface = buildSurface(consumer, sourceStart, vertexCount,
                 topology,
                 textureSource.isGlyphPage(textureId),
+                MAP_DECORATIONS_ATLAS_TEXTURE.equals(textureId),
                 shellLayer,
                 material);
         try {

@@ -38,8 +38,8 @@ class RemixEntitySubmitterCoverageCutoutTest {
     }
 
     @Test
-    void mapDecorationsAreOffsetDecals() {
-        assertEquals(InstanceCategoryBit.DECAL_STATIC,
+    void mapDecorationsAreAlreadyOffsetDecals() {
+        assertEquals(InstanceCategoryBit.DECAL_NO_OFFSET,
                 RemixEntitySubmitter.additionalCategoryFlagsForTexture(
                         EntityTextureKey.of("minecraft", "textures/atlas/map_decorations.png")));
         assertEquals(0, RemixEntitySubmitter.additionalCategoryFlagsForTexture(MAP_TEXTURE));
