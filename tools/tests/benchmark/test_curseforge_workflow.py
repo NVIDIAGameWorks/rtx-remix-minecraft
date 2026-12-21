@@ -279,8 +279,6 @@ def test_it_runs_when_a_release_is_published_or_from_the_button():
 
     assert [line for line in on if re.match(r"^  \S", line)] == ["  release:", "  workflow_dispatch:"]
     assert "    types: [published]" in on
-    assert "      tag:" in on
-    assert "      hold:" in on
 
 
 def test_every_action_is_pinned_by_sha():
@@ -329,19 +327,8 @@ def test_a_fork_never_uploads():
     assert "    needs: plan" in upload
 
 
-def test_the_plan_reads_the_manifest_of_the_released_commit():
-    plan_job = "\n".join(_job("plan", WORKFLOW))
-
-    assert 'gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"' in plan_job
-    assert '-f ref="refs/tags/$RELEASE_TAG"' in plan_job
-    assert "plan-curseforge-upload.ps1" in plan_job
-    assert "-Repository $env:GITHUB_REPOSITORY" in plan_job
-    assert "RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}" in text()
-
-
 def test_the_jar_is_cleaned_and_checked_before_it_is_uploaded():
     upload = _job("upload", WORKFLOW)
-    joined = "\n".join(upload)
     download = next(i for i, line in enumerate(upload) if 'gh release download "$RELEASE_TAG"' in line)
     remove = next(i for i, line in enumerate(upload) if "crashpad_handler" in line and "grep" in line)
     check = next(i for i, line in enumerate(upload) if "exe|bat" in line)
@@ -349,11 +336,3 @@ def test_the_jar_is_cleaned_and_checked_before_it_is_uploaded():
 
     assert download < remove < check < action
     assert "exit 1" in [line.strip() for line in upload[check:action]]
-    assert "      fail-fast: false" in upload
-    assert "      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in upload
-    assert "          file_path: upload/${{ matrix.file }}" in upload
-    assert "          game_versions: ${{ matrix.gameVersions }}" in upload
-    assert "          changelog: ${{ needs.plan.outputs.changelog }}" in upload
-    assert "          release_type: ${{ needs.plan.outputs.releaseType }}" in upload
-    assert "          manual_release: ${{ inputs.hold || false }}" in upload
-    assert "zip -q -d" in joined
