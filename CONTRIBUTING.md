@@ -504,15 +504,17 @@ workflow, which uploads each loader's JAR to the mod's CurseForge project.
 CurseForge refuses a file that contains a program, so the uploaded copies lack
 the runtime's `crashpad_handler.exe` and `usdg-converter.exe` and are otherwise
 the release JARs; the run's summary records each copy's size and SHA-256. Any
-other program in a JAR stops that upload. The installer bundle, the Materials
-pack, and the world are not uploaded. A pre-release uploads as a beta file.
+other program in a JAR stops that upload. So does a Minecraft version, loader,
+or other game version that CurseForge does not list exactly once, so a file is
+never uploaded with a tag missing. The installer bundle, the Materials pack,
+and the world are not uploaded. A pre-release uploads as a beta file.
 
 The CurseForge changelog is the release notes from their first `## ` heading
 on. Keep what only fits the GitHub release above that heading: download links,
 which CurseForge forbids, the installer steps, and the table of files.
 
 The token is the repository's only secret, `CURSEFORGE_API_TOKEN`, and the
-upload step alone reads it. The organization has no deployment environments to
+upload job alone reads it. The organization has no deployment environments to
 scope it to, so any workflow on a branch pushed to this repository could read
 it; keep work branches on forks.
 

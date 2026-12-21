@@ -5,7 +5,8 @@
 
 It is the one workflow that holds a secret, so the text checks keep the token inside the upload step of one job
 and every action pinned by commit. The planning script is run for real against a release and a manifest written
-for the test, because what it decides is what CurseForge shows for the file."""
+for the test, because what it decides is what CurseForge shows for the file. So is the script that turns the
+planned game versions into CurseForge's ids, against a version list written for the test."""
 
 import json
 import re
@@ -22,6 +23,7 @@ from .test_release_workflow import BUILD, _job, _lines, _run_bodies, _top_level_
 
 WORKFLOW = util.PROJECT_DIR / ".github" / "workflows" / "curseforge.yml"
 PLANNER = util.PROJECT_DIR / ".github" / "scripts" / "plan-curseforge-upload.ps1"
+RESOLVER = util.PROJECT_DIR / ".github" / "scripts" / "resolve-curseforge-versions.ps1"
 SHELL = shutil.which("pwsh") or shutil.which("powershell")
 
 MANIFEST = {
@@ -64,7 +66,29 @@ REFERENCE = (
     "[github.com/NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft)."
 )
 
+# CurseForge lists every game version of every kind in one array, each under a version type. Bukkit reuses
+# Minecraft's version names, which is why the planner names the type of the Minecraft version it asks for.
+VERSION_TYPES = [
+    {"id": 1, "name": "Bukkit", "slug": "bukkit"},
+    {"id": 2, "name": "Java", "slug": "java"},
+    {"id": 68441, "name": "Modloader", "slug": "modloader"},
+    {"id": 75208, "name": "Environment", "slug": "environment"},
+    {"id": 77784, "name": "Minecraft 1.21", "slug": "minecraft-1-21"},
+]
+VERSIONS = [
+    {"id": 500, "gameVersionTypeID": 1, "name": "1.21.1", "slug": "1-21-1"},
+    {"id": 11779, "gameVersionTypeID": 77784, "name": "1.21.1", "slug": "1-21-1"},
+    {"id": 7498, "gameVersionTypeID": 68441, "name": "Forge", "slug": "forge"},
+    {"id": 7499, "gameVersionTypeID": 68441, "name": "Fabric", "slug": "fabric"},
+    {"id": 10150, "gameVersionTypeID": 68441, "name": "NeoForge", "slug": "neoforge"},
+    {"id": 11135, "gameVersionTypeID": 2, "name": "Java 21", "slug": "java-21"},
+    {"id": 9638, "gameVersionTypeID": 75208, "name": "Client", "slug": "client"},
+    {"id": 9639, "gameVersionTypeID": 75208, "name": "Server", "slug": "server"},
+]
+NEOFORGE_TAGS = "Minecraft 1.21:1.21.1,NeoForge,Java 21,Client,Server"
+
 Plan = Callable[..., subprocess.CompletedProcess[str]]
+Resolve = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def outputs(path: Path) -> dict[str, str]:
@@ -145,6 +169,77 @@ def refused(result: subprocess.CompletedProcess[str], tmp_path: Path) -> str:
     assert result.returncode != 0, result.stdout
     assert not (tmp_path / "output.txt").exists(), "a refused release must plan nothing"
     return result.stdout + result.stderr
+
+
+@pytest.fixture
+def resolve(tmp_path: Path) -> Resolve:
+    shell = powershell()
+
+    def invoke(
+        requested: str = NEOFORGE_TAGS, *, versions: object = VERSIONS, version_types: object = VERSION_TYPES
+    ) -> subprocess.CompletedProcess[str]:
+        (tmp_path / "versions.json").write_text(json.dumps(versions), encoding="utf-8")
+        (tmp_path / "version-types.json").write_text(json.dumps(version_types), encoding="utf-8")
+        command = [
+            shell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(RESOLVER),
+            "-Requested",
+            requested,
+            "-VersionsPath",
+            str(tmp_path / "versions.json"),
+            "-VersionTypesPath",
+            str(tmp_path / "version-types.json"),
+            "-GitHubOutput",
+            str(tmp_path / "output.txt"),
+        ]
+        return subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", check=False)
+
+    return invoke
+
+
+def test_every_planned_game_version_resolves_to_its_one_id(resolve: Resolve, tmp_path: Path):
+    assert planned(resolve(), tmp_path)["ids"] == "11779,10150,11135,9638,9639"
+
+
+def test_a_game_version_curseforge_does_not_list_stops_the_upload(resolve: Resolve, tmp_path: Path):
+    without_neoforge = [version for version in VERSIONS if version["name"] != "NeoForge"]
+
+    assert "'NeoForge'" in refused(resolve(versions=without_neoforge), tmp_path)
+
+
+def test_a_game_version_name_listed_twice_stops_the_upload(resolve: Resolve, tmp_path: Path):
+    message = refused(resolve("1.21.1,NeoForge"), tmp_path)
+
+    assert "'1.21.1'" in message
+    assert "500 (Bukkit)" in message
+    assert "11779 (Minecraft 1.21)" in message
+
+
+def test_a_version_type_curseforge_does_not_list_stops_the_upload(resolve: Resolve, tmp_path: Path):
+    assert "'Minecraft 1.22'" in refused(resolve("Minecraft 1.22:1.21.1,NeoForge"), tmp_path)
+
+
+def test_a_list_of_one_version_is_still_a_list(resolve: Resolve, tmp_path: Path):
+    assert planned(resolve("Bukkit:1.21.1", versions=VERSIONS[:1]), tmp_path)["ids"] == "500"
+
+
+def test_a_reply_that_is_not_a_version_list_stops_the_upload(resolve: Resolve, tmp_path: Path):
+    refused(resolve(versions={"errorCode": 403, "errorMessage": "Forbidden"}), tmp_path)
+
+
+def test_the_planner_writes_game_versions_the_resolver_reads(plan: Plan, resolve: Resolve, tmp_path: Path):
+    include = json.loads(planned(plan(), tmp_path)["matrix"])["include"]
+    (tmp_path / "output.txt").unlink()
+
+    for entry in include:
+        ids = planned(resolve(entry["gameVersions"]), tmp_path)["ids"].split(",")
+        (tmp_path / "output.txt").unlink()
+        assert len(ids) == len(entry["gameVersions"].split(",")), entry
 
 
 def test_a_release_plans_one_upload_per_loader(plan: Plan, tmp_path: Path):
@@ -297,19 +392,33 @@ def test_no_job_can_write_to_the_repository():
     assert "      contents: read" in _job("plan", WORKFLOW)
     assert "      contents: read" in _job("upload", WORKFLOW)
     assert [line for line in lines if re.match(r"^\s+[\w-]+: write\s*$", line)] == []
-    assert text().count("persist-credentials: false") == 1
+    assert text().count("persist-credentials: false") == text().count("actions/checkout@") == 2
 
 
-def test_only_the_upload_step_reads_the_token():
+def test_only_the_upload_job_reads_the_token():
     upload = _job("upload", WORKFLOW)
     secrets = [line for line in _lines(WORKFLOW) if "secrets." in line]
-    action = next(i for i, line in enumerate(upload) if "itsmeow/curseforge-upload@" in line)
 
-    assert secrets == ["          token: ${{ secrets.CURSEFORGE_API_TOKEN }}"]
-    assert secrets[0] in upload[action:]
+    # One step asks CurseForge for its game versions and one uploads; the token reaches a script only through env.
+    assert secrets == [
+        "          CURSEFORGE_API_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}",
+        "          token: ${{ secrets.CURSEFORGE_API_TOKEN }}",
+    ]
+    assert [line for line in secrets if line not in upload] == []
     # The organization has no deployment environments, so a job that named one could not start.
     assert [line for line in _lines(WORKFLOW) if re.match(r"^\s+environment:", line)] == []
     assert "cache" not in text().lower()
+
+
+def test_the_action_is_given_ids_and_never_resolves_a_name_itself():
+    upload = _job("upload", WORKFLOW)
+    resolver = next(i for i, line in enumerate(upload) if "resolve-curseforge-versions.ps1" in line)
+    action = next(i for i, line in enumerate(upload) if "itsmeow/curseforge-upload@" in line)
+
+    # The action drops a name it cannot match and uploads without it, so it only ever sees resolved ids.
+    assert resolver < action
+    assert "          game_versions: ${{ steps.versions.outputs.ids }}" in upload[action:]
+    assert [line for line in upload[action:] if "matrix.gameVersions" in line] == []
 
 
 def test_no_run_script_expands_an_expression():

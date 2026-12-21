@@ -73,10 +73,11 @@ jobs:
           -Repository $env:GITHUB_REPOSITORY
           -GitHubOutput $env:GITHUB_OUTPUT
 
-  # The only job that reads the CurseForge token, and only its last step
-  # does. The token is a repository secret because the organization has no
-  # deployment environments to scope it to. A loader that fails leaves the
-  # others to finish; re-run the failed job to repeat that loader alone.
+  # The only job that reads the CurseForge token: one step asks CurseForge for
+  # its game versions and the last one uploads. The token is a repository
+  # secret because the organization has no deployment environments to scope it
+  # to. A loader that fails leaves the others to finish; re-run the failed job
+  # to repeat that loader alone.
   upload:
     needs: plan
     runs-on: ubuntu-latest
@@ -88,6 +89,34 @@ jobs:
     env:
       JAR: ${{ matrix.file }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      # The upload action matches game version names itself, but it drops a
+      # name it cannot match and uploads without it. Every planned name must
+      # resolve to exactly one CurseForge id here, before anything is
+      # downloaded, and the action is given the ids.
+      - name: Fetch CurseForge's game versions
+        env:
+          CURSEFORGE_API_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+        run: |
+          for list in versions version-types; do
+            curl --fail --silent --show-error --retry 3 \
+              --header "X-Api-Token: $CURSEFORGE_API_TOKEN" \
+              "https://minecraft.curseforge.com/api/game/$list" > "$RUNNER_TEMP/$list.json"
+          done
+      - name: Resolve every game version to one id
+        id: versions
+        shell: pwsh
+        env:
+          GAME_VERSIONS: ${{ matrix.gameVersions }}
+        run: >
+          & "$env:GITHUB_WORKSPACE/.github/scripts/resolve-curseforge-versions.ps1"
+          -Requested $env:GAME_VERSIONS
+          -VersionsPath "$env:RUNNER_TEMP/versions.json"
+          -VersionTypesPath "$env:RUNNER_TEMP/version-types.json"
+          -GitHubOutput $env:GITHUB_OUTPUT
       - name: Download the release JAR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,7 +158,7 @@ jobs:
           game_endpoint: minecraft
           file_path: upload/${{ matrix.file }}
           display_name: ${{ matrix.displayName }}
-          game_versions: ${{ matrix.gameVersions }}
+          game_versions: ${{ steps.versions.outputs.ids }}
           relations: ${{ matrix.relations }}
           release_type: ${{ needs.plan.outputs.releaseType }}
           changelog: ${{ needs.plan.outputs.changelog }}
