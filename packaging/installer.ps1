@@ -3761,7 +3761,12 @@ function Install-FabricApi {
     if ((Get-Item -LiteralPath $tmp).Length -lt 1024) {
         throw 'Fabric API download looks truncated (<1 KB).'
     }
-    Move-Item -LiteralPath $tmp -Destination $target -Force
+    # A fresh game folder has no mods folder yet: the mod's own files, which
+    # create it, go in after this step. A move that fails must stop the
+    # install, or it would report success with Fabric API missing.
+    $modsDir = Split-Path -Parent $target
+    if (-not (Test-Path -LiteralPath $modsDir)) { New-Item -ItemType Directory -Path $modsDir -Force | Out-Null }
+    Move-Item -LiteralPath $tmp -Destination $target -Force -ErrorAction Stop
 
     # Download succeeded; now safe to prune stale versions.
     $staleJars | ForEach-Object { Write-Info "Replacing stale Fabric API: $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Force }

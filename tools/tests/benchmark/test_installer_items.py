@@ -43,7 +43,8 @@ STEP = re.compile(r"^\[(\d+)/(\d+)\] \S+ (.+)$")
 # answers with the next of -Picks, or as Esc does once they run out. Action runs one step: Select runs the checklist,
 # ContentOnly finds the game folder a run without the mod installs into, Run installs as Install does, and Uninstall
 # uninstalls with every question answered yes. The steps that prepare a launcher and install the mod only print that
-# they were called. The last line is what the step returned, as JSON, or what it threw.
+# they were called, except under FabricApi, which runs the real Fabric API step with only its download replaced. The
+# last line is what the step returned, as JSON, or what it threw.
 HARNESS = r"""
 param([string]$Installer, [string]$Loaded, [string]$Dist, [string]$UserDir, [string]$Action, [string]$Launcher,
       [string]$ModLoader = 'Fabric',
@@ -62,6 +63,7 @@ $body = $ast.Extent.Text.Substring($start, $entryPoint.Extent.StartOffset - $sta
 $script:SCRIPT_DIR = $Dist
 $env:RTXREMIX_PROJECT_STATE = Join-Path $Dist 'project-state.json'
 Initialize-LoaderCatalog
+$installFabricApi = ${function:Install-FabricApi}
 $script:answers = @($Picks -split ',' | Where-Object { $_ })
 $script:answered = 0
 function Invoke-Menu {
@@ -126,6 +128,16 @@ try {
                 -Unattended:$Unattended -Mode 'Install'
         }
         'Uninstall' { Invoke-Uninstall -PreferredLauncher $Launcher -PreferredModLoader $ModLoader }
+        'FabricApi' {
+            $script:SessionTempDir = $UserDir
+            function Invoke-VerifiedDownload {
+                param([string]$Url, [string]$Destination, [string]$ExpectedSha256, [string]$ChecksumUrl)
+                [IO.File]::WriteAllBytes($Destination, [byte[]]::new(2048))
+            }
+            $mcDir = Join-Path $PrismDataDir "instances\$($script:PRISM_INSTANCE_NAME)\.minecraft"
+            $null = New-Item -ItemType Directory -Force -Path $mcDir
+            & $installFabricApi -McDir $mcDir -Launcher $Launcher
+        }
         default { throw "Unknown action: $Action" }
     })
     Write-Host ('Returned: ' + (ConvertTo-Json -InputObject $returned -Compress))
@@ -488,6 +500,16 @@ def test_an_unattended_run_installs_the_mod_and_nothing_else_by_default(run: Run
     assert files(mc_dir / "resourcepacks") == []
     assert files(mc_dir / "saves") == []
     assert PLAY_THE_WORLD not in output
+
+
+def test_fabric_api_goes_into_a_game_folder_that_has_no_mods_folder_yet(run: Run, prism: Path):
+    # A first install runs this step before the mod's own files create the mods folder.
+    result = run("FabricApi")
+
+    assert not result.stderr
+    assert returned(result.stdout) == []
+    [jar] = files(prism / "instances" / INSTANCE / ".minecraft" / "mods")
+    assert re.fullmatch(r"fabric-api-.+\.jar", jar)
 
 
 def test_a_run_without_the_mod_installs_the_pack_and_world_into_the_instance(run: Run, prism: Path):
