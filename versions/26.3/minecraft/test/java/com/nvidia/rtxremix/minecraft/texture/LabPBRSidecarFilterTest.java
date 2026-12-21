@@ -14,7 +14,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.metadata.MetadataSectionSerializer;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
 import net.minecraft.server.packs.repository.KnownPack;
 import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.IoSupplier;
@@ -219,14 +219,12 @@ class LabPBRSidecarFilterTest {
         }
 
         @Override
-        public Map<Identifier, Resource> listResources(String startingPath,
-                                                             Predicate<Identifier> allowedPathPredicate) {
+        public Map<Identifier, Resource> listResources(String startingPath, Selector selector) {
             return Map.of();
         }
 
         @Override
-        public Map<Identifier, List<Resource>> listResourceStacks(String startingPath,
-                                                                        Predicate<Identifier> allowedPathPredicate) {
+        public Map<Identifier, List<Resource>> listResourceStacks(String startingPath, Selector selector) {
             return Map.of();
         }
 
@@ -257,7 +255,7 @@ class LabPBRSidecarFilterTest {
         }
 
         @Override
-        public <T> T getMetadataSection(MetadataSectionSerializer<T> serializer) throws IOException {
+        public <T> T getMetadataSection(MetadataSectionType<T> type) throws IOException {
             return null;
         }
 

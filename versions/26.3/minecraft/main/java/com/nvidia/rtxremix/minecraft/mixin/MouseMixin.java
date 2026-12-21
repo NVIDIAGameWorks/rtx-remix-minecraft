@@ -9,6 +9,7 @@ import com.nvidia.rtxremix.minecraft.input.RemixMouseAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.input.MouseButtonInfo;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -72,17 +73,20 @@ public abstract class MouseMixin implements RemixMouseAccess {
         }
     }
 
-    /* Screen rendering derives hover state from these coordinates even without a movement event. */
-    @Inject(method = "xpos", at = @At("HEAD"), cancellable = true)
-    private void rtxremix$hideXWhileMenuOpen(CallbackInfoReturnable<Double> cir) {
-        if (MinecraftRuntime.inputGate().isCaptureSessionOpen()) {
+    /*
+     * Screen rendering derives hover state from these coordinates even without a movement event.
+     * The synthetic release keeps the real ones: its screen must see the button come up where it is.
+     */
+    @Inject(method = "getScaledXPos(Lcom/mojang/blaze3d/platform/Window;)D", at = @At("HEAD"), cancellable = true)
+    private void rtxremix$hideXWhileMenuOpen(Window window, CallbackInfoReturnable<Double> cir) {
+        if (MinecraftRuntime.inputGate().isCaptureSessionOpen() && !rtxremix$releasingActiveButton) {
             cir.setReturnValue(rtxremix$HIDDEN_CURSOR_COORDINATE);
         }
     }
 
-    @Inject(method = "ypos", at = @At("HEAD"), cancellable = true)
-    private void rtxremix$hideYWhileMenuOpen(CallbackInfoReturnable<Double> cir) {
-        if (MinecraftRuntime.inputGate().isCaptureSessionOpen()) {
+    @Inject(method = "getScaledYPos(Lcom/mojang/blaze3d/platform/Window;)D", at = @At("HEAD"), cancellable = true)
+    private void rtxremix$hideYWhileMenuOpen(Window window, CallbackInfoReturnable<Double> cir) {
+        if (MinecraftRuntime.inputGate().isCaptureSessionOpen() && !rtxremix$releasingActiveButton) {
             cir.setReturnValue(rtxremix$HIDDEN_CURSOR_COORDINATE);
         }
     }

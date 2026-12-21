@@ -365,7 +365,7 @@ public class RemixRenderer {
             // first reads its options, not a frame after it has started.
             String crashReportTags = CrashReportTags.optionValue(
                     MinecraftPlatform.services().modVersion(),
-                    SharedConstants.getCurrentVersion().getName(),
+                    SharedConstants.getCurrentVersion().name(),
                     MinecraftPlatform.services().loaderId());
             LOGGER.info("Crash report tags: {}", crashReportTags);
             Map<String, String> configOverrides = new LinkedHashMap<>();
@@ -595,7 +595,7 @@ public class RemixRenderer {
         Minecraft client = Minecraft.getInstance();
         if (client.level == null || client.gameRenderer == null) return;
 
-        Vec3 camera = client.gameRenderer.getMainCamera().getPosition();
+        Vec3 camera = client.gameRenderer.mainCamera().position();
         renderOrigin.update(client.level, camera.x, camera.y, camera.z);
     }
 
