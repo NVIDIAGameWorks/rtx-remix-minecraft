@@ -393,7 +393,10 @@ pull requests. CI uses read-only repository permissions and no secrets.
 Run GPU benchmarks and launch checks locally when relevant. The
 [`release`](../.github/workflows/release.yml) workflow builds the
 manifest-derived release files and saves their bridge DLLs and PDBs as the
-`minecraft-bridge-release` Actions artifact. A maintainer starts it manually. See
+`minecraft-bridge-release` Actions artifact. A maintainer starts it manually.
+Publishing the release starts the
+[`curseforge`](../.github/workflows/curseforge.yml) workflow, which uploads the
+loader JARs to CurseForge and holds the only secret. See
 [Releases](../CONTRIBUTING.md#releases). Runtime fetching has the publication
 prerequisite described in [Get A Runtime](#get-a-runtime).
 

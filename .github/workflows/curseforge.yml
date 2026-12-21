@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Uploads a published release's loader JARs to the mod's CurseForge project.
+# It starts when a person publishes a release, and from the Run workflow
+# button to repeat an upload or to upload a release published before this
+# workflow existed. A release event runs the workflow file of the tagged
+# commit, so only releases drafted from a commit that has this file start it
+# on their own.
+
+name: curseforge
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the published release to upload, such as v0.2.0.
+        type: string
+        required: true
+      hold:
+        description: Keep the files unreleased on CurseForge until a person releases them there.
+        type: boolean
+        default: false
+
+# Each job asks for what it needs; neither writes to the repository.
+permissions: {}
+
+concurrency: curseforge-${{ github.event.release.tag_name || inputs.tag }}
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  # RTX Remix Renderer, https://www.curseforge.com/minecraft/mc-mods/rtx-remix-renderer
+  CURSEFORGE_PROJECT_ID: "1762924"
+
+jobs:
+  # Holds no secret. A fork that publishes its own release plans nothing, so
+  # its upload job never starts.
+  plan:
+    if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      releaseType: ${{ steps.plan.outputs.releaseType }}
+      changelog: ${{ steps.plan.outputs.changelog }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # This checkout supplies the planning script. The manifest comes from
+      # the released commit instead, which a manual run does not check out.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Read the release and its manifest
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease,body,assets > "$RUNNER_TEMP/release.json"
+          gh api -X GET "repos/$GITHUB_REPOSITORY/contents/project-state.json" \
+            -f ref="refs/tags/$RELEASE_TAG" \
+            -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/project-state.json"
+      - name: Plan one upload per loader
+        id: plan
+        shell: pwsh
+        run: >
+          & "$env:GITHUB_WORKSPACE/.github/scripts/plan-curseforge-upload.ps1"
+          -Tag $env:RELEASE_TAG
+          -ReleasePath "$env:RUNNER_TEMP/release.json"
+          -ProjectStatePath "$env:RUNNER_TEMP/project-state.json"
+          -Repository $env:GITHUB_REPOSITORY
+          -GitHubOutput $env:GITHUB_OUTPUT
+
+  # The only job that reads the CurseForge token, and only its last step
+  # does. The token is a repository secret because the organization has no
+  # deployment environments to scope it to. A loader that fails leaves the
+  # others to finish; re-run the failed job to repeat that loader alone.
+  upload:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      JAR: ${{ matrix.file }}
+    steps:
+      - name: Download the release JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$JAR" --dir upload
+      # CurseForge refuses a file that contains a program or a script. The
+      # runtime ships two the game can run without: its crash handler, in
+      # whose absence the runtime sends a crash report on the next launch
+      # instead, and a command-line converter for mod authors that the
+      # runtime never starts. Deleting those entries leaves every other
+      # entry's bytes as they were built.
+      - name: Remove the programs CurseForge refuses
+        run: |
+          unzip -Z1 "upload/$JAR" > "$RUNNER_TEMP/entries.txt"
+          grep -E '^native/remix-sdk-[^/]+/(crashpad_handler|usdg-converter)\.exe$' "$RUNNER_TEMP/entries.txt" \
+            > "$RUNNER_TEMP/programs.txt" || true
+          if [ -s "$RUNNER_TEMP/programs.txt" ]; then
+            xargs -d '\n' zip -q -d "upload/$JAR" < "$RUNNER_TEMP/programs.txt"
+          fi
+      # Only the two programs above are known to be safe to drop, so any
+      # other one stops the upload for a person to decide.
+      - name: Refuse a JAR CurseForge would reject
+        run: |
+          unzip -Z1 "upload/$JAR" > "$RUNNER_TEMP/entries.txt"
+          if grep -iE '\.(exe|bat|cmd|com|msi|scr|ps1|vbs|sh)$' "$RUNNER_TEMP/entries.txt"; then
+            echo "::error::$JAR still contains the files listed above, which CurseForge refuses."
+            exit 1
+          fi
+          unzip -tq "upload/$JAR"
+          {
+            echo "### $JAR"
+            echo "Uploaded without the runtime's programs: $(stat -c %s "upload/$JAR") bytes,"
+            echo "SHA-256 \`$(sha256sum "upload/$JAR" | cut -d ' ' -f 1)\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload to CurseForge
+        uses: itsmeow/curseforge-upload@db1382b7613c1bb2caa8d1b5c9eb038b789e4bd0 # v3.2.2
+        with:
+          token: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          project_id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          game_endpoint: minecraft
+          file_path: upload/${{ matrix.file }}
+          display_name: ${{ matrix.displayName }}
+          game_versions: ${{ matrix.gameVersions }}
+          relations: ${{ matrix.relations }}
+          release_type: ${{ needs.plan.outputs.releaseType }}
+          changelog: ${{ needs.plan.outputs.changelog }}
+          changelog_type: markdown
+          manual_release: ${{ inputs.hold || false }}
