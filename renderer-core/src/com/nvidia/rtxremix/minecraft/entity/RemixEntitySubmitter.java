@@ -111,6 +111,13 @@ public class RemixEntitySubmitter {
     private static final float EMISSIVE_INTENSITY = 100.0f;
     private static final float COPPER_BEACON_LENS_EMISSION_SCALE = 100.0f;
     private static final float THIN_SSS_MEASUREMENT_DISTANCE = 0.75f;
+    /**
+     * Height in blocks added to the first-person player's hidden body. Primary rays skip that
+     * body but shadow and indirect rays do not, so with its soles on the ground their footprint
+     * gets no light at all and shows as a black rectangle. The gap must also outlast crouching,
+     * where vanilla draws the player 0.125 blocks lower.
+     */
+    private static final double FIRST_PERSON_SHADOW_BODY_LIFT = 0.25;
     private static final int DEFAULT_CUTOUT_ALPHA_REFERENCE = 1;
     private static final int COVERAGE_ALPHA_REFERENCE = 128;
     private static final EntityTextureKey BANNER_PATTERNS_ATLAS_TEXTURE =
@@ -958,7 +965,8 @@ public class RemixEntitySubmitter {
             CapturedEntity result, double offsetX, double offsetY, double offsetZ) {
         Transform worldTransform = buildWorldTransform(
                 result.worldX() + offsetX,
-                result.worldY() + offsetY,
+                result.worldY() + offsetY
+                        + (result.firstPersonLocalPlayer() ? FIRST_PERSON_SHADOW_BODY_LIFT : 0.0),
                 result.worldZ() + offsetZ);
         submitEntity(result, worldTransform, baseCategoryFlags(result), NO_EXTRA_CATEGORIES);
     }
