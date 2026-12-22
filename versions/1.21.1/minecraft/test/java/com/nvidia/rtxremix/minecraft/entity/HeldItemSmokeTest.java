@@ -79,6 +79,31 @@ class HeldItemSmokeTest {
     }
 
     @Test
+    void slotsNeverShareAPose() {
+        // The capture ends a part where the pose changes, so two slots with one
+        // pose become one part and every part after them takes the wrong
+        // retained instance.
+        HeldItemSmoke.Puff[] out = puffs();
+        Matrix4f[] poses = new Matrix4f[HeldItemSmoke.SLOTS];
+        for (int i = 0; i < poses.length; i++) poses[i] = new Matrix4f();
+        Matrix4f itemPose = new Matrix4f().translate(0.3f, -0.2f, -0.6f).scale(0.68f);
+        Vector3f eye = new Vector3f();
+        for (int step = 0; step < 4000; step++) {
+            HeldItemSmoke.evaluate(step * 0.37, 0.0f, out);
+            for (int slot = 0; slot < poses.length; slot++) {
+                HeldItemSmoke.composePose(itemPose, 0.68f, new Quaternionf(), new Quaternionf(), out[slot],
+                        0.05f, eye, 0.5f, new Vector3f(), new Vector3f(), poses[slot]);
+            }
+            for (int a = 0; a < poses.length; a++) {
+                for (int b = a + 1; b < poses.length; b++) {
+                    assertFalse(poses[a].equals(poses[b]),
+                            "slots " + a + " and " + b + " share a pose at step " + step);
+                }
+            }
+        }
+    }
+
+    @Test
     void evaluationIsDeterministic() {
         HeldItemSmoke.Puff[] a = puffs();
         HeldItemSmoke.Puff[] b = puffs();

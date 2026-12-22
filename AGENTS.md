@@ -343,6 +343,12 @@ diluting the sampler's candidate pool.
   (`BlockDataQueue`, `ChunkManager`).
 - A retained instance is submitted where it is created or mutated, never once
   per frame (`ChunkManager`, `RemixEntitySubmitter`).
+- A retained part keeps its ordinal and its transform moves without jumps,
+  because the runtime takes motion vectors from each instance's previous
+  transform and frame generation follows them: held smoke slots never share a
+  pose, which would merge them into one part, the held-effect clock is summed
+  in double precision, and the beacon beam's spin wraps on a whole turn
+  (`HeldItemSmoke`, `HeldItemFlame`, `BeaconBeamSpin`).
 - Every position submitted to Remix is relative to `RenderOrigin`, subtracted
   in double precision before the cast to float. Workers keep world or local
   coordinates and never read the origin; work prepared off the render thread
