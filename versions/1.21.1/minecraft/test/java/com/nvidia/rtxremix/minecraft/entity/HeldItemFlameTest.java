@@ -54,6 +54,15 @@ class HeldItemFlameTest {
     }
 
     @Test
+    void theWorldClockKeepsThePartialTickInAnOldWorld() {
+        // The showcase world is about this old. Single precision moves in steps
+        // of four ticks here, which froze the flame and then jumped it.
+        long gameTime = 33_923_037L;
+        assertEquals(33_923_037.25, HeldItemFlame.worldTicks(gameTime, 0.25f), 1.0e-6);
+        assertEquals(33_923_037.75, HeldItemFlame.worldTicks(gameTime, 0.75f), 1.0e-6);
+    }
+
+    @Test
     void phaseSeparatesFlamesThatShareAClock() {
         assertNotEquals(HeldItemFlame.flicker(1.234, 0.0f), HeldItemFlame.flicker(1.234, 1.0f));
         assertNotEquals(HeldItemFlame.bob(1.234, 0.0f), HeldItemFlame.bob(1.234, 1.0f));

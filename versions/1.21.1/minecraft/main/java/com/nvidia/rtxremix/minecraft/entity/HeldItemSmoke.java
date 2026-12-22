@@ -73,7 +73,13 @@ final class HeldItemSmoke {
      * share this constant; it was tuned in first person only.
      */
     static final float OPACITY = 0.75f;
-    /** Half-extent of a dormant slot's quad: far too small to hit, but not singular. */
+    /**
+     * Half-extent of slot 0's quad while dormant: far too small to hit, but not
+     * singular. Slot {@code n} parks at {@code n + 1} times this, because the
+     * capture ends a part where the pose changes: two dormant slots with one
+     * pose would become one part, and every part after them would take over
+     * another quad's retained instance and that instance's last transform.
+     */
     static final float DORMANT_HALF_EXTENT = 1.0e-4f;
     /** Ticks a hand's phase shifts the schedule, so two hands do not puff in step. */
     private static final float PHASE_TICKS = 5.3f;
@@ -100,7 +106,7 @@ final class HeldItemSmoke {
     /**
      * Evaluates every slot at {@code ticks} of world time. {@code out[slot]} is
      * always written; a dormant slot is parked at the anchor with
-     * {@link Puff#alive} false.
+     * {@link Puff#alive} false, at a size of its own.
      *
      * @param ticks world time in ticks, fractional
      * @param phase distinguishes flames that share a clock
@@ -121,7 +127,7 @@ final class HeldItemSmoke {
                 fill(out[slot], seed, age, maxAge);
                 live++;
             } else {
-                park(out[slot]);
+                park(out[slot], slot);
             }
         }
         return live;
@@ -161,12 +167,12 @@ final class HeldItemSmoke {
         puff.maxAge = maxAge;
     }
 
-    private static void park(Puff puff) {
+    private static void park(Puff puff, int slot) {
         puff.alive = false;
         puff.x = 0.0f;
         puff.y = 0.0f;
         puff.z = 0.0f;
-        puff.halfExtent = DORMANT_HALF_EXTENT;
+        puff.halfExtent = DORMANT_HALF_EXTENT * (slot + 1);
         puff.age = 0;
         puff.maxAge = 1;
     }

@@ -143,6 +143,16 @@ public final class HeldItemFlame {
     }
 
     /**
+     * World time in ticks, fractional. The sum is made in double precision: a
+     * {@code long} plus a {@code float} is a {@code float} in Java, which past
+     * 16.7 million ticks cannot hold a tick and past 33.5 million moves in
+     * steps of four, so a flame in an old world froze and then jumped.
+     */
+    static double worldTicks(long gameTime, float partialTick) {
+        return gameTime + (double) partialTick;
+    }
+
+    /**
      * Size multiplier at {@code seconds} of world time, in
      * {@code [1 - FLICKER_AMPLITUDE, 1 + FLICKER_AMPLITUDE]}. Three incommensurate
      * sines give a pulse without an obvious period; {@code phase} separates

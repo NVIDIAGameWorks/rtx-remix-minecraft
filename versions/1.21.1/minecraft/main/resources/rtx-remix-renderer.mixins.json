@@ -12,6 +12,7 @@
     ],
     "client": [
         "BakedQuadMixin",
+        "BeaconRendererMixin",
         "BillboardParticleAccessor",
         "BiomeMixin",
         "BlockBufferBuilderPoolMixin",

@@ -118,7 +118,8 @@ public final class HeldItemEffectsRenderer {
 
         Quaternionfc facing = client.gameRenderer.getMainCamera().rotation();
         Quaternionfc frame = HeldItemFlame.riseFrame(mode, facing);
-        double ticks = client.level.getGameTime() + client.getTimer().getGameTimeDeltaPartialTick(false);
+        double ticks = HeldItemFlame.worldTicks(
+                client.level.getGameTime(), client.getTimer().getGameTimeDeltaPartialTick(false));
         float phase = mode.ordinal();
         float cameraOffset = HeldItemFlame.cameraOffset(mode);
         // Null when the capture does not know where the eye is; the poses then stay at depth 1.
@@ -143,8 +144,9 @@ public final class HeldItemEffectsRenderer {
         // A freshly spawned particle of the type shows the provider's first sprite.
         emitQuad(buffer, entry, flameSprites.get(0, 1), WHITE, OPAQUE);
 
-        // Every slot is emitted, dormant ones included, so part ordinals stay
-        // fixed: the retained instance behind each quad keeps its identity.
+        // Every slot is emitted, dormant ones included, and no two slots share
+        // a pose, so part ordinals stay fixed: the retained instance behind
+        // each quad keeps its identity.
         if (HeldItemSmoke.showsFor(mode, MinecraftRuntime.isFirstPersonSmokeEnabled())) {
             HeldItemSmoke.evaluate(ticks, phase, scratchPuffs);
             for (HeldItemSmoke.Puff puff : scratchPuffs) {
