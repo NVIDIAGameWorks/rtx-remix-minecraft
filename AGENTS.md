@@ -372,6 +372,13 @@ diluting the sampler's candidate pool.
   colour only, so a sidecar stitched into it would tint its neighbours at
   coarse mip levels; every consumer loads sidecars through
   `LabPBRVariants` (`LabPBRSidecarFilter`, `SpriteSourceListMixin`).
+- A resource reload overwrites a block-atlas or entity texture whose size and
+  format are unchanged instead of destroying it. The runtime keeps the image of
+  a destroyed texture that a material has used, so every recreated texture
+  would stay in GPU memory until the game exits. DirectX normal maps are
+  encoded to the runtime's octahedral form in the mod, because the runtime
+  refuses to overwrite a texture it converted itself (`PersistentTextures`,
+  `OctahedralNormals`, `BlockTextureManager`, `RemixEntitySubmitter`).
 - Ordinary classes must not live in the mixin package (`MixinPackageBoundaryTest`).
 - A mixin that cancels vanilla work replays the GL, fog, and framebuffer state
   its target would have set (`WorldRendererMixin`).

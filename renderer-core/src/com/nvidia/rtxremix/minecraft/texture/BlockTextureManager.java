@@ -93,6 +93,7 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
     private final RemixMaterial[] atlasMaterialsSSS = new RemixMaterial[LAYER_COUNT];
     private final List<RemixTexture> managedTextures = new ArrayList<>();
     private final List<RemixMaterial> managedMaterials = new ArrayList<>();
+    private final PersistentTextures atlasTextures;
     private RemixMaterial waterSurfaceMaterial;
     private RemixMaterial waterStillSurfaceMaterial;
     private RemixMaterial waterCameraMediumMaterial;
@@ -188,8 +189,15 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
     }
 
     public BlockTextureManager(RemixAPI api, AtlasSource source) {
+        this(api, source, null);
+    }
+
+    BlockTextureManager(RemixAPI api, AtlasSource source, PersistentTextures.Uploader atlasUploader) {
         this.api = api;
         this.source = source;
+        this.atlasTextures = atlasUploader != null
+                ? new PersistentTextures(atlasUploader)
+                : PersistentTextures.forRuntime(api);
         INSTANCE = this;
     }
 
@@ -437,23 +445,23 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
             }
         }
 
-        atlasAlbedo = upload(api, "atlas_albedo", albedoRGBA, atlasW, atlasH,
+        atlasAlbedo = atlasTextures.upload("atlas_albedo", albedoRGBA, atlasW, atlasH,
                 TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR);
 
-        RemixTexture normalTex    = hasAnyNormal ? upload(api, "atlas_normal", normalAtlas, atlasW, atlasH,
-                TextureFormat.RGBA8_UNORM, TexturePurpose.NORMAL_DX) : null;
-        RemixTexture heightTex    = hasAnyHeight ? upload(api, "atlas_height", heightAtlas, atlasW, atlasH,
-                TextureFormat.R8_UNORM, TexturePurpose.HEIGHTMAP) : null;
-        RemixTexture roughnessTex = upload(api, "atlas_roughness", roughnessAtlas, atlasW, atlasH,
+        RemixTexture normalTex    = hasAnyNormal ? atlasTextures.upload("atlas_normal",
+                normalAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.NORMAL_DX) : null;
+        RemixTexture heightTex    = hasAnyHeight ? atlasTextures.upload("atlas_height",
+                heightAtlas, atlasW, atlasH, TextureFormat.R8_UNORM, TexturePurpose.HEIGHTMAP) : null;
+        RemixTexture roughnessTex = atlasTextures.upload("atlas_roughness", roughnessAtlas, atlasW, atlasH,
                 TextureFormat.R8_UNORM, TexturePurpose.DATA);
-        RemixTexture metallicTex  = upload(api, "atlas_metallic", metallicAtlas, atlasW, atlasH,
+        RemixTexture metallicTex  = atlasTextures.upload("atlas_metallic", metallicAtlas, atlasW, atlasH,
                 TextureFormat.R8_UNORM, TexturePurpose.DATA);
-        RemixTexture emissiveTex  = hasAnyEmissive ? upload(api, "atlas_emissive", emissiveAtlas, atlasW, atlasH,
-                TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR) : null;
+        RemixTexture emissiveTex  = hasAnyEmissive ? atlasTextures.upload("atlas_emissive",
+                emissiveAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR) : null;
         atlasEmissive = emissiveTex;
-        RemixTexture sssTex       = hasAnySSS ? upload(api, "atlas_sss", sssThicknessAtlas, atlasW, atlasH,
-                TextureFormat.RGBA8_UNORM, TexturePurpose.DATA) : null;
-        RemixTexture sssAlbedoTex = hasAnySSS ? upload(api, "atlas_sss_albedo",
+        RemixTexture sssTex       = hasAnySSS ? atlasTextures.upload("atlas_sss",
+                sssThicknessAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.DATA) : null;
+        RemixTexture sssAlbedoTex = hasAnySSS ? atlasTextures.upload("atlas_sss_albedo",
                 sssAlbedoAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.DATA) : null;
         atlasNormalTex = normalTex;
         atlasHeightTex = heightTex;
@@ -461,6 +469,7 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
         atlasMetallicTex = metallicTex;
         atlasSssTex = sssTex;
         atlasSssAlbedoTex = sssAlbedoTex;
+        atlasTextures.releaseUnclaimed();
 
         for (int lt = 0; lt < LAYER_COUNT; lt++) {
             if (lt == L_TRANS) {
@@ -1219,7 +1228,7 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
         cleanup(true);
     }
 
-    private void cleanup(boolean destroyPersistentWaterNormal) {
+    private void cleanup(boolean destroyPersistentTextures) {
         for (RemixMaterial mat : managedMaterials)
             if (!mat.isDeleted()) mat.destroy();
         managedMaterials.clear();
@@ -1236,18 +1245,23 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
         atlasSssTex = null;
         atlasSssAlbedoTex = null;
         if (api != null) {
-            destroyWaterResources(destroyPersistentWaterNormal);
+            destroyWaterResources(destroyPersistentTextures);
         } else {
             waterSurfaceMaterial = null;
             waterStillSurfaceMaterial = null;
             waterCameraMediumMaterial = null;
             waterWhiteTexture = null;
-            if (destroyPersistentWaterNormal) {
+            if (destroyPersistentTextures) {
                 if (waterNormalTexture != null && !waterNormalTexture.isDeleted()) {
                     waterNormalTexture.destroy();
                 }
                 waterNormalTexture = null;
             }
+        }
+        if (destroyPersistentTextures) {
+            atlasTextures.destroyAll();
+            atlasAlbedo = null;
+            atlasEmissive = null;
         }
         albedoRGBA = null; initialized = false;
     }
