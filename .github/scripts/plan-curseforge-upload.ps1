@@ -5,9 +5,11 @@
 # loader the released commit's project-state.json declares, with the name,
 # game versions, dependency, and changelog CurseForge shows for it. It reads
 # the release as `gh release view --json isDraft,isPrerelease,body,assets`
-# wrote it and uploads nothing itself. A draft is planned only with
-# -AllowDraft, which the workflow passes to a run that holds the files
-# unreleased. Runs under Windows PowerShell 5.1 and PowerShell 7.
+# wrote it and uploads nothing itself. Each upload carries the API URL of the
+# asset it was planned from, so the upload fetches that asset and no other. A
+# draft is planned only with -AllowDraft, which the workflow passes when the
+# draft was staged for a run that holds the files unreleased. Runs under
+# Windows PowerShell 5.1 and PowerShell 7.
 
 [CmdletBinding()]
 param(
@@ -77,20 +79,26 @@ try {
     }
     $minecraftGameVersion = "Minecraft $($minecraftParts[0]).$($minecraftParts[1]):$minecraftVersion"
 
-    $assetNames = @($release.assets | ForEach-Object { $_.name })
+    $assets = @($release.assets)
     $uploads = @()
     foreach ($loaderProperty in @($version.loaders.PSObject.Properties |
                 Where-Object { $_.MemberType -eq 'NoteProperty' })) {
         $loaderId = $loaderProperty.Name
         $loaderName = [string]$loaderProperty.Value.displayName
         $file = "$($state.mod.id)-$modVersion-mc$minecraftVersion-$loaderId.jar"
-        if ($assetNames -cnotcontains $file) {
+        $asset = @($assets | Where-Object { $_.name -ceq $file })
+        if ($asset.Count -ne 1) {
             throw "Release '$Tag' has no '$file' for its declared $loaderName loader."
+        }
+        $assetUrl = [string]$asset[0].apiUrl
+        if (-not $assetUrl) {
+            throw "Release '$Tag' does not say where to download '$file'."
         }
         $relations = if ($loaderRelations.ContainsKey($loaderId)) { $loaderRelations[$loaderId] } else { '' }
         $uploads += [ordered]@{
             loader = $loaderId
             file = $file
+            assetUrl = $assetUrl
             displayName = "$($state.mod.displayName) $modVersion ($loaderName)"
             gameVersions = "$minecraftGameVersion,$loaderName,Java $($version.minecraft.javaTarget),Client,Server"
             relations = $relations

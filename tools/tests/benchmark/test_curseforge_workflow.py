@@ -4,7 +4,7 @@
 """The curseforge workflow: publishing a release uploads its loader JARs to the CurseForge project.
 
 It is the one workflow that holds a secret, so the text checks keep the token inside the upload step of one job,
-the repository token inside the two steps that read the release, and every action pinned by commit. The planning
+write access inside the one job that stages a draft, and every action pinned by commit. The planning
 script is run for real against a release and a manifest written for the test, because what it decides is what
 CurseForge shows for the file. So is the script that turns the planned game versions into CurseForge's ids,
 against a version list written for the test."""
@@ -20,7 +20,7 @@ import pytest
 
 from rtx_tools.benchmark import util
 
-from .test_release_workflow import BUILD, _job, _lines, _run_bodies, _top_level_block, _uses
+from .test_release_workflow import BUILD, RELEASE, _job, _lines, _run_bodies, _top_level_block, _uses
 
 WORKFLOW = util.PROJECT_DIR / ".github" / "workflows" / "curseforge.yml"
 PLANNER = util.PROJECT_DIR / ".github" / "scripts" / "plan-curseforge-upload.ps1"
@@ -50,6 +50,8 @@ OTHER_ASSETS = [
 ]
 
 REPOSITORY = "NVIDIAGameWorks/rtx-remix-minecraft"
+# Each release asset has its own API URL; the plan hands it on so the upload fetches that asset and no other.
+ASSET_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/assets/"
 # Release notes open with what only applies to the GitHub release: where to download the installer and what each
 # file is. The change sections follow under level-two headings.
 PREAMBLE = (
@@ -134,7 +136,10 @@ def plan(tmp_path: Path) -> Plan:
             "isDraft": draft,
             "isPrerelease": prerelease,
             "body": body,
-            "assets": [{"name": name} for name in (JARS + OTHER_ASSETS if assets is None else assets)],
+            "assets": [
+                {"name": name, "apiUrl": f"{ASSET_URL}{1000 + index}"}
+                for index, name in enumerate(JARS + OTHER_ASSETS if assets is None else assets)
+            ],
         }
         (tmp_path / "release.json").write_text(json.dumps(release), encoding="utf-8")
         (tmp_path / "project-state.json").write_text(json.dumps(manifest or MANIFEST), encoding="utf-8")
@@ -254,6 +259,7 @@ def test_a_release_plans_one_upload_per_loader(plan: Plan, tmp_path: Path):
             {
                 "loader": "fabric",
                 "file": "rtx-remix-renderer-0.2.0-mc1.21.1-fabric.jar",
+                "assetUrl": f"{ASSET_URL}1000",
                 "displayName": "RTX Remix for Minecraft 0.2.0 (Fabric)",
                 "gameVersions": "Minecraft 1.21:1.21.1,Fabric,Java 21,Client,Server",
                 "relations": "fabric-api:requiredDependency",
@@ -261,6 +267,7 @@ def test_a_release_plans_one_upload_per_loader(plan: Plan, tmp_path: Path):
             {
                 "loader": "forge",
                 "file": "rtx-remix-renderer-0.2.0-mc1.21.1-forge.jar",
+                "assetUrl": f"{ASSET_URL}1001",
                 "displayName": "RTX Remix for Minecraft 0.2.0 (Forge)",
                 "gameVersions": "Minecraft 1.21:1.21.1,Forge,Java 21,Client,Server",
                 "relations": "",
@@ -268,6 +275,7 @@ def test_a_release_plans_one_upload_per_loader(plan: Plan, tmp_path: Path):
             {
                 "loader": "neoforge",
                 "file": "rtx-remix-renderer-0.2.0-mc1.21.1-neoforge.jar",
+                "assetUrl": f"{ASSET_URL}1002",
                 "displayName": "RTX Remix for Minecraft 0.2.0 (NeoForge)",
                 "gameVersions": "Minecraft 1.21:1.21.1,NeoForge,Java 21,Client,Server",
                 "relations": "",
@@ -284,6 +292,7 @@ def test_a_tag_qualified_by_minecraft_version_plans_that_target(plan: Plan, tmp_
         {
             "loader": "forge",
             "file": "rtx-remix-renderer-0.2.0-mc1.20.1-forge.jar",
+            "assetUrl": f"{ASSET_URL}1000",
             "displayName": "RTX Remix for Minecraft 0.2.0 (Forge)",
             "gameVersions": "Minecraft 1.20:1.20.1,Forge,Java 17,Client,Server",
             "relations": "",
@@ -391,33 +400,43 @@ def test_every_action_is_pinned_by_sha():
     pinned = {match["action"]: match["sha"] for match in _uses(uses)}
 
     assert len(uses) == len(_uses(uses)), uses
-    assert set(pinned) == {"actions/checkout", "itsmeow/curseforge-upload"}
+    assert set(pinned) == {
+        "actions/checkout",
+        "actions/upload-artifact",
+        "actions/download-artifact",
+        "itsmeow/curseforge-upload",
+    }
     assert pinned["actions/checkout"] == {m["action"]: m["sha"] for m in _uses(_lines(BUILD))}["actions/checkout"]
+    release = {m["action"]: m["sha"] for m in _uses(_lines(RELEASE))}
+    for action in ("actions/upload-artifact", "actions/download-artifact"):
+        assert pinned[action] == release[action]
 
 
-def test_the_repository_token_only_reads_the_release():
+def test_only_the_job_that_stages_a_draft_can_write():
     lines = _lines(WORKFLOW)
-    upload = _job("upload", WORKFLOW)
-    action = next(i for i, line in enumerate(upload) if "itsmeow/curseforge-upload@" in line)
+    draft = _job("draft", WORKFLOW)
 
-    # GitHub shows a draft release to nothing less than contents: write, so both jobs ask for it and nothing else.
+    # GitHub shows a draft release to nothing less than contents: write.
     assert "permissions: {}" in lines
-    assert [line for line in lines if re.match(r"^\s+[\w-]+: (?:read|write)\s*$", line)] == [
-        "      contents: write"
-    ] * 2
-    # The token is handed to the two steps that run gh, never to a whole job, a checkout, or the upload action.
-    assert [line for line in lines if "github.token" in line] == ["          GH_TOKEN: ${{ github.token }}"] * 2
-    assert [line for line in upload[action:] if "GH_TOKEN" in line or "github.token" in line] == []
+    assert [line for line in lines if re.match(r"^\s+[\w-]+: write\s*$", line)] == ["      contents: write"]
+    assert "      contents: write" in draft
+    assert "      contents: read" in _job("plan", WORKFLOW)
+    assert "      contents: read" in _job("upload", WORKFLOW)
+    # An action can be handed the job's token without the workflow naming it, as checkout is by default. So the
+    # job that can write runs no checkout and no action from outside GitHub, and reads no secret.
+    assert [match["action"] for match in _uses(draft)] == ["actions/upload-artifact"]
+    assert [line for line in draft if "secrets." in line] == []
     assert text().count("persist-credentials: false") == text().count("actions/checkout@") == 2
 
 
 def test_a_draft_is_uploaded_only_held_unreleased():
-    lines = _lines(WORKFLOW)
-
-    # One value decides both, so a draft's files cannot reach CurseForge released.
-    assert "  HOLD: ${{ inputs.hold || false }}" in lines
-    assert "          -AllowDraft:($env:HOLD -eq 'true')" in _job("plan", WORKFLOW)
-    assert "          manual_release: ${{ env.HOLD }}" in _job("upload", WORKFLOW)
+    # Only a run that holds the files starts the job that can see a draft, and the plan accepts a draft only
+    # from what that job staged.
+    assert "    if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft' && inputs.hold" in _job(
+        "draft", WORKFLOW
+    )
+    assert "          -AllowDraft:($env:STAGED -eq 'true')" in _job("plan", WORKFLOW)
+    assert "          manual_release: ${{ inputs.hold || false }}" in _job("upload", WORKFLOW)
 
 
 def test_only_the_upload_job_reads_the_token():
@@ -454,16 +473,19 @@ def test_no_run_script_expands_an_expression():
 
 
 def test_a_fork_never_uploads():
-    plan_job = _job("plan", WORKFLOW)
     upload = _job("upload", WORKFLOW)
+    guard = "    if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft' && "
 
-    assert "    if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft'" in plan_job
+    for name in ("draft", "plan"):
+        assert [line for line in _job(name, WORKFLOW) if line.startswith(guard)], name
+    # The upload starts only after a plan, even though a skipped draft job would otherwise skip it.
     assert "    needs: plan" in upload
+    assert "    if: ${{ !cancelled() && needs.plan.result == 'success' }}" in upload
 
 
 def test_the_jar_is_cleaned_and_checked_before_it_is_uploaded():
     upload = _job("upload", WORKFLOW)
-    download = next(i for i, line in enumerate(upload) if 'gh release download "$RELEASE_TAG"' in line)
+    download = next(i for i, line in enumerate(upload) if '"$ASSET_URL" > "upload/$JAR"' in line)
     remove = next(i for i, line in enumerate(upload) if "crashpad_handler" in line and "grep" in line)
     check = next(i for i, line in enumerate(upload) if "exe|bat" in line)
     action = next(i for i, line in enumerate(upload) if "itsmeow/curseforge-upload@" in line)
