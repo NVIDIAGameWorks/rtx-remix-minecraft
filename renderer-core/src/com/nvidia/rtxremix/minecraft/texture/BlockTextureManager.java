@@ -223,6 +223,8 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
                 appliedTerrainEmissionMultiplier = terrainEmissionMultiplier;
             }
             buildAtlasMaterials();
+            // Only the build reads the atlas pixels; at 8192x8192 they are 256 MB of heap.
+            albedoRGBA = null;
             buildWaterMaterials();
             Map<String, AnimatedSpriteMaterialData> labPBRMap =
                     buildAnimatedSpriteLabPBRMap(atlas);
@@ -369,138 +371,34 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
     // ====================================================================
 
     private void buildAtlasMaterials() {
-        int pixels = atlasW * atlasH;
-
-        byte[] normalAtlas    = new byte[pixels * 4];
-        byte[] heightAtlas    = new byte[pixels];
-        byte[] roughnessAtlas = new byte[pixels];
-        byte[] metallicAtlas  = new byte[pixels];
-        byte[] emissiveAtlas  = new byte[pixels * 4];
-        byte[] sssThicknessAtlas = new byte[pixels * 4];
-        byte[] sssAlbedoAtlas = LabPBRConverter.createSingleScatteringAlbedoFallback(albedoRGBA);
-
-        Arrays.fill(heightAtlas, (byte) 255);
-        Arrays.fill(roughnessAtlas, (byte) 180);
-        fillRGBA(sssThicknessAtlas, THIN_SSS_DEFAULT_THICKNESS, THIN_SSS_DEFAULT_THICKNESS,
-                THIN_SSS_DEFAULT_THICKNESS, 255);
-        for (int i = 0; i < pixels; i++) {
-            int idx4 = i * 4;
-            normalAtlas[idx4]     = (byte) 128;
-            normalAtlas[idx4 + 1] = (byte) 128;
-            normalAtlas[idx4 + 2] = (byte) 255;
-            normalAtlas[idx4 + 3] = (byte) 255;
-        }
-
-        boolean hasAnyNormal = false, hasAnyHeight = false, hasAnyEmissive = false, hasAnySSS = false;
-
-        for (SpriteEntry se : sprites) {
-            ImageResource nI = source.loadVariant(se.id, "_n");
-            ImageResource sI = source.loadVariant(se.id, "_s");
-            ImageResource sssI = source.loadVariant(se.id, "_sss");
-            try {
-                if (nI != null) {
-                    LabPBRConverter.PixelImage nPixels = nI;
-                    LabPBRConverter.blitNormal(normalAtlas, atlasW, nPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                    LabPBRConverter.blitHeight(heightAtlas, atlasW, nPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                    LabPBRConverter.applyAO(albedoRGBA, atlasW, nPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                    LabPBRConverter.applyAO(sssAlbedoAtlas, atlasW, nPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                    hasAnyNormal = true;
-                    hasAnyHeight = true;
-                }
-                if (sI != null) {
-                    LabPBRConverter.PixelImage sPixels = sI;
-                    LabPBRConverter.blitRoughness(roughnessAtlas, atlasW, sPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                    LabPBRConverter.blitMetallic(metallicAtlas, atlasW, sPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                    if (LabPBRConverter.hasSSSData(sPixels)) {
-                        LabPBRConverter.blitSSS(sssThicknessAtlas, atlasW, sPixels, se.pixX, se.pixY, se.pixW, se.pixH);
-                        se.hasSSS = true;
-                        hasAnySSS = true;
-                    }
-                }
-                if (sssI != null) {
-                    LabPBRConverter.blitSingleScatteringAlbedo(
-                            sssAlbedoAtlas, atlasW, sssI,
-                            se.pixX, se.pixY, se.pixW, se.pixH);
-                    se.hasSSS = true;
-                    hasAnySSS = true;
-                }
-                boolean needsEmissive = sI != null
-                        && LabPBRConverter.hasEmissiveData(sI);
-                if (needsEmissive) {
-                    LabPBRConverter.blitEmissive(
-                            emissiveAtlas, atlasW, albedoRGBA, sI,
-                            se.pixX, se.pixY, se.pixW, se.pixH, 0f,
-                            BuiltinEmissionPolicy.gain(se.name));
-                    hasAnyEmissive = true;
-                } else if (BuiltinEmissionPolicy.mask(se.name) != null) {
-                    LabPBRConverter.blitEmissiveMask(emissiveAtlas, atlasW, albedoRGBA,
-                            se.pixX, se.pixY, se.pixW, se.pixH,
-                            BuiltinEmissionPolicy.mask(se.name));
-                    hasAnyEmissive = true;
-                }
-            } finally {
-                if (nI != null) nI.close();
-                if (sI != null) sI.close();
-                if (sssI != null) sssI.close();
-            }
-        }
-
-        atlasAlbedo = atlasTextures.upload("atlas_albedo", albedoRGBA, atlasW, atlasH,
-                TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR);
-
-        RemixTexture normalTex    = hasAnyNormal ? atlasTextures.upload("atlas_normal",
-                normalAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.NORMAL_DX) : null;
-        RemixTexture heightTex    = hasAnyHeight ? atlasTextures.upload("atlas_height",
-                heightAtlas, atlasW, atlasH, TextureFormat.R8_UNORM, TexturePurpose.HEIGHTMAP) : null;
-        RemixTexture roughnessTex = atlasTextures.upload("atlas_roughness", roughnessAtlas, atlasW, atlasH,
-                TextureFormat.R8_UNORM, TexturePurpose.DATA);
-        RemixTexture metallicTex  = atlasTextures.upload("atlas_metallic", metallicAtlas, atlasW, atlasH,
-                TextureFormat.R8_UNORM, TexturePurpose.DATA);
-        RemixTexture emissiveTex  = hasAnyEmissive ? atlasTextures.upload("atlas_emissive",
-                emissiveAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR) : null;
-        atlasEmissive = emissiveTex;
-        RemixTexture sssTex       = hasAnySSS ? atlasTextures.upload("atlas_sss",
-                sssThicknessAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.DATA) : null;
-        RemixTexture sssAlbedoTex = hasAnySSS ? atlasTextures.upload("atlas_sss_albedo",
-                sssAlbedoAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.DATA) : null;
-        atlasNormalTex = normalTex;
-        atlasHeightTex = heightTex;
-        atlasRoughnessTex = roughnessTex;
-        atlasMetallicTex = metallicTex;
-        atlasSssTex = sssTex;
-        atlasSssAlbedoTex = sssAlbedoTex;
-        atlasTextures.releaseUnclaimed();
+        BlockAtlasTextures built = BlockAtlasTextures.build(
+                atlasTextures, source, albedoRGBA, atlasW, atlasH, sprites, THIN_SSS_DEFAULT_THICKNESS);
+        atlasAlbedo = built.albedo;
+        atlasEmissive = built.emissive;
+        atlasNormalTex = built.normal;
+        atlasHeightTex = built.height;
+        atlasRoughnessTex = built.roughness;
+        atlasMetallicTex = built.metallic;
+        atlasSssTex = built.sssThickness;
+        atlasSssAlbedoTex = built.sssAlbedo;
+        boolean hasAnySSS = built.hasSss;
 
         for (int lt = 0; lt < LAYER_COUNT; lt++) {
             if (lt == L_TRANS) {
-                atlasMaterials[lt] = createAtlasTransMaterial(emissiveTex, normalTex);
+                atlasMaterials[lt] = createAtlasTransMaterial(built.emissive, built.normal);
             } else if (lt == L_GLASS) {
-                atlasMaterials[lt] = createAtlasGlassMaterial(emissiveTex, normalTex);
+                atlasMaterials[lt] = createAtlasGlassMaterial(built.emissive, built.normal);
             } else {
-                atlasMaterials[lt] = createAtlasOpaqueMaterial(lt, normalTex, heightTex,
-                        roughnessTex, metallicTex, emissiveTex, null, null);
-                atlasMaterialsSSS[lt] = hasAnySSS ? createAtlasOpaqueMaterial(lt, normalTex, heightTex,
-                        roughnessTex, metallicTex, emissiveTex,
-                        sssTex, sssAlbedoTex) : null;
-            }
-        }
-        int sssCount = 0;
-        StringBuilder sssSprites = new StringBuilder();
-        for (SpriteEntry se : sprites) {
-            if (se.hasSSS) {
-                sssCount++;
-                int maxBlue = 0;
-                for (int y = 0; y < se.pixH; y++)
-                    for (int x = 0; x < se.pixW; x++) {
-                        int idx = ((se.pixY + y) * atlasW + (se.pixX + x)) * 4;
-                        maxBlue = Math.max(maxBlue, sssThicknessAtlas[idx] & 0xFF);
-                    }
-                if (sssSprites.length() < 1000)
-                    sssSprites.append("\n  ").append(se.id).append(" (maxSSS=").append(maxBlue).append(')');
+                atlasMaterials[lt] = createAtlasOpaqueMaterial(lt, built.normal, built.height,
+                        built.roughness, built.metallic, built.emissive, null, null);
+                atlasMaterialsSSS[lt] = hasAnySSS ? createAtlasOpaqueMaterial(lt, built.normal, built.height,
+                        built.roughness, built.metallic, built.emissive,
+                        built.sssThickness, built.sssAlbedo) : null;
             }
         }
         LOGGER.info("Atlas materials created (normal={} height={} emissive={} sss={}, sssSprites={}{})",
-                hasAnyNormal, hasAnyHeight, hasAnyEmissive, hasAnySSS, sssCount, sssSprites);
+                built.normal != null, built.height != null, built.emissive != null, hasAnySSS,
+                built.sssSpriteCount, built.sssSpriteSummary);
     }
 
     private RemixMaterial createAtlasOpaqueMaterial(int lt, RemixTexture normalTex,
@@ -967,15 +865,6 @@ public class BlockTextureManager implements TerrainTexturePolicy, TerrainMateria
         for (int y = 0; y < sh; y++)
             System.arraycopy(albedoRGBA, ((sy + y) * atlasW + sx) * 4, out, y * sw * 4, sw * 4);
         return out;
-    }
-
-    private static void fillRGBA(byte[] dst, int r, int g, int b, int a) {
-        for (int i = 0; i < dst.length; i += 4) {
-            dst[i]     = (byte) r;
-            dst[i + 1] = (byte) g;
-            dst[i + 2] = (byte) b;
-            dst[i + 3] = (byte) a;
-        }
     }
 
     // ====================================================================
