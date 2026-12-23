@@ -1,0 +1,260 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Uploads a release's loader JARs to the mod's CurseForge project. It starts
+# when a person publishes a release, and from the Run workflow button to
+# upload a release published before this workflow existed, to upload again
+# after a fix to the workflow, or to rehearse a draft's upload with the files
+# held unreleased. A release event runs the workflow file of the tagged
+# commit, so only releases drafted from a commit that has this file start it
+# on their own.
+
+name: curseforge
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to upload, such as v0.2.0. A draft needs hold ticked.
+        type: string
+        required: true
+      hold:
+        description: Keep the files unreleased on CurseForge until a person releases them there.
+        type: boolean
+        default: false
+
+# Each job asks for what it needs. Only the draft job can write, because
+# GitHub shows a draft release and its files to nothing less; no step writes.
+permissions: {}
+
+concurrency: curseforge-${{ github.event.release.tag_name || inputs.tag }}
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  # RTX Remix Renderer, https://www.curseforge.com/minecraft/mc-mods/rtx-remix-renderer
+  CURSEFORGE_PROJECT_ID: "1762924"
+
+jobs:
+  # Stages a draft for a rehearsal. It starts only for a manual run that holds
+  # the files unreleased, so a draft's files never show on CurseForge before
+  # the release is public, and it is the only job with write access. It holds
+  # no secret and runs no checkout, because an action can be handed the job's
+  # token without the workflow naming it. A draft has no tag until it is
+  # published, so its manifest is read from the commit it was drafted from.
+  # For a published release it stages nothing.
+  draft:
+    if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft' && inputs.hold
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release: ${{ steps.read.outputs.release }}
+      manifest: ${{ steps.read.outputs.manifest }}
+    steps:
+      - name: Read the release and stage its JARs if it is a draft
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease,body,assets,targetCommitish > release.json
+          if [ "$(jq -r .isDraft release.json)" != true ]; then
+            echo "Release $RELEASE_TAG is published, so there is nothing to stage."
+            exit 0
+          fi
+          gh api -X GET "repos/$GITHUB_REPOSITORY/contents/project-state.json" \
+            -f ref="$(jq -r .targetCommitish release.json)" \
+            -H "Accept: application/vnd.github.raw+json" > project-state.json
+          mkdir staged
+          jq -r '.assets[] | select(.name | endswith(".jar")) | [.name, .apiUrl] | @tsv' release.json |
+            while IFS=$'\t' read -r name url; do
+              gh api -H "Accept: application/octet-stream" "$url" > "staged/$name" < /dev/null
+            done
+          {
+            echo "release=$(jq -c . release.json)"
+            echo "manifest=$(jq -c . project-state.json)"
+          } >> "$GITHUB_OUTPUT"
+      # The JARs are already compressed, so storing them as they are saves
+      # runner time.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.read.outputs.release != ''
+        with:
+          name: draft-jars
+          path: staged/*.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # Holds no secret. A fork that publishes its own release plans nothing, so
+  # its upload job never starts. A run that does not hold the files skips the
+  # draft job and plans from the published release.
+  plan:
+    needs: draft
+    if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft' && !cancelled() && needs.draft.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      releaseType: ${{ steps.plan.outputs.releaseType }}
+      changelog: ${{ steps.plan.outputs.changelog }}
+      staged: ${{ steps.release.outputs.staged }}
+    steps:
+      # This checkout supplies the planning script. The manifest comes from
+      # the released commit instead, which a manual run does not check out.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      # This job's token cannot see a draft, so a draft is planned only from
+      # what the draft job staged.
+      - name: Read the release and its manifest
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGED_RELEASE: ${{ needs.draft.outputs.release }}
+          STAGED_MANIFEST: ${{ needs.draft.outputs.manifest }}
+        run: |
+          if [ -n "$STAGED_RELEASE" ]; then
+            printf '%s' "$STAGED_RELEASE" > "$RUNNER_TEMP/release.json"
+            printf '%s' "$STAGED_MANIFEST" > "$RUNNER_TEMP/project-state.json"
+            echo "staged=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease,body,assets > "$RUNNER_TEMP/release.json"; then
+            echo "::error::No published release $RELEASE_TAG. A draft is uploaded only by a manual run with hold ticked."
+            exit 1
+          fi
+          gh api -X GET "repos/$GITHUB_REPOSITORY/contents/project-state.json" \
+            -f ref="refs/tags/$RELEASE_TAG" \
+            -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/project-state.json"
+          echo "staged=false" >> "$GITHUB_OUTPUT"
+      - name: Plan one upload per loader
+        id: plan
+        shell: pwsh
+        env:
+          STAGED: ${{ steps.release.outputs.staged }}
+        run: >
+          & "$env:GITHUB_WORKSPACE/.github/scripts/plan-curseforge-upload.ps1"
+          -Tag $env:RELEASE_TAG
+          -ReleasePath "$env:RUNNER_TEMP/release.json"
+          -ProjectStatePath "$env:RUNNER_TEMP/project-state.json"
+          -Repository $env:GITHUB_REPOSITORY
+          -GitHubOutput $env:GITHUB_OUTPUT
+          -AllowDraft:($env:STAGED -eq 'true')
+
+  # The only job that reads the CurseForge token: one step asks CurseForge for
+  # its game versions and the last one uploads. The token is a repository
+  # secret because the organization has no deployment environments to scope it
+  # to. A loader that fails leaves the others to finish; re-run the failed job
+  # to repeat that loader alone.
+  upload:
+    name: upload ${{ matrix.loader }}
+    needs: plan
+    # The draft job is skipped for most runs, and a skipped job would
+    # otherwise skip every job after it.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      JAR: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      # The upload action matches game version names itself, but it drops a
+      # name it cannot match and uploads without it. Every planned name must
+      # resolve to exactly one CurseForge id here, before anything is
+      # downloaded, and the action is given the ids.
+      - name: Fetch CurseForge's game versions
+        env:
+          CURSEFORGE_API_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+        run: |
+          for list in versions version-types; do
+            curl --fail --silent --show-error --retry 3 \
+              --header "X-Api-Token: $CURSEFORGE_API_TOKEN" \
+              "https://minecraft.curseforge.com/api/game/$list" > "$RUNNER_TEMP/$list.json"
+          done
+      - name: Resolve every game version to one id
+        id: versions
+        shell: pwsh
+        env:
+          GAME_VERSIONS: ${{ matrix.gameVersions }}
+        run: >
+          & "$env:GITHUB_WORKSPACE/.github/scripts/resolve-curseforge-versions.ps1"
+          -Requested $env:GAME_VERSIONS
+          -VersionsPath "$env:RUNNER_TEMP/versions.json"
+          -VersionTypesPath "$env:RUNNER_TEMP/version-types.json"
+          -GitHubOutput $env:GITHUB_OUTPUT
+      - name: Fetch the staged draft JARs
+        if: needs.plan.outputs.staged == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: draft-jars
+          path: staged
+      # The JAR is fetched as the asset the plan read, not looked up again by
+      # tag and name, so a retry fails if that asset is gone and never takes
+      # a file that replaced it.
+      - name: Download the release JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_URL: ${{ matrix.assetUrl }}
+          STAGED: ${{ needs.plan.outputs.staged }}
+        run: |
+          mkdir upload
+          if [ "$STAGED" = true ]; then
+            mv "staged/$JAR" "upload/$JAR"
+          else
+            gh api -H "Accept: application/octet-stream" "$ASSET_URL" > "upload/$JAR"
+          fi
+      # CurseForge refuses a file that contains a program or a script. The
+      # runtime ships two the game can run without: its crash handler, in
+      # whose absence the runtime sends a crash report on the next launch
+      # instead, and a command-line converter for mod authors that the
+      # runtime never starts. Deleting those entries leaves every other
+      # entry's bytes as they were built.
+      - name: Remove the programs CurseForge refuses
+        run: |
+          unzip -Z1 "upload/$JAR" > "$RUNNER_TEMP/entries.txt"
+          grep -E '^native/remix-sdk-[^/]+/(crashpad_handler|usdg-converter)\.exe$' "$RUNNER_TEMP/entries.txt" \
+            > "$RUNNER_TEMP/programs.txt" || true
+          if [ -s "$RUNNER_TEMP/programs.txt" ]; then
+            xargs -d '\n' zip -q -d "upload/$JAR" < "$RUNNER_TEMP/programs.txt"
+          fi
+      # Only the two programs above are known to be safe to drop, so any
+      # other one stops the upload for a person to decide.
+      - name: Refuse a JAR CurseForge would reject
+        run: |
+          unzip -Z1 "upload/$JAR" > "$RUNNER_TEMP/entries.txt"
+          if grep -iE '\.(exe|bat|cmd|com|msi|scr|ps1|vbs|sh)$' "$RUNNER_TEMP/entries.txt"; then
+            echo "::error::$JAR still contains the files listed above, which CurseForge refuses."
+            exit 1
+          fi
+          unzip -tq "upload/$JAR"
+          {
+            echo "### $JAR"
+            echo "Prepared for upload without the runtime's programs: $(stat -c %s "upload/$JAR") bytes,"
+            echo "SHA-256 \`$(sha256sum "upload/$JAR" | cut -d ' ' -f 1)\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload to CurseForge
+        uses: itsmeow/curseforge-upload@db1382b7613c1bb2caa8d1b5c9eb038b789e4bd0 # v3.2.2
+        with:
+          token: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          project_id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          game_endpoint: minecraft
+          file_path: upload/${{ matrix.file }}
+          display_name: ${{ matrix.displayName }}
+          game_versions: ${{ steps.versions.outputs.ids }}
+          relations: ${{ matrix.relations }}
+          release_type: ${{ needs.plan.outputs.releaseType }}
+          changelog: ${{ needs.plan.outputs.changelog }}
+          changelog_type: markdown
+          manual_release: ${{ inputs.hold || false }}
