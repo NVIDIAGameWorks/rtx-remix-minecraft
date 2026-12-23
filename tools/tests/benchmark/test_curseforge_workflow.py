@@ -324,6 +324,15 @@ def test_notes_without_a_section_heading_are_the_whole_changelog(plan: Plan, tmp
     assert planned(plan(body=notes), tmp_path)["changelog"] == f"{notes}\n\n{REFERENCE}"
 
 
+@pytest.mark.parametrize(
+    "notes",
+    [PREAMBLE.rstrip(), PREAMBLE.replace("**Install:**", "## Install") + SECTIONS],
+    ids=["no section heading", "installer steps under a heading"],
+)
+def test_a_changelog_that_would_carry_a_download_link_is_refused(plan: Plan, tmp_path: Path, notes: str):
+    assert "releases/download/v0.2.0/installer.zip" in refused(plan(body=notes), tmp_path)
+
+
 def test_the_notes_cannot_set_another_value(plan: Plan, tmp_path: Path):
     notes = "## Added\n- Forge and NeoForge.\nmatrix=overwritten\nreleaseType=alpha"
 

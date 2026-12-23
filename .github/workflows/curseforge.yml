@@ -3,10 +3,11 @@
 
 # Uploads a release's loader JARs to the mod's CurseForge project. It starts
 # when a person publishes a release, and from the Run workflow button to
-# repeat an upload, to upload a release published before this workflow
-# existed, or to rehearse a draft's upload with the files held unreleased. A
-# release event runs the workflow file of the tagged commit, so only releases
-# drafted from a commit that has this file start it on their own.
+# upload a release published before this workflow existed, to upload again
+# after a fix to the workflow, or to rehearse a draft's upload with the files
+# held unreleased. A release event runs the workflow file of the tagged
+# commit, so only releases drafted from a commit that has this file start it
+# on their own.
 
 name: curseforge
 
@@ -151,6 +152,7 @@ jobs:
   # to. A loader that fails leaves the others to finish; re-run the failed job
   # to repeat that loader alone.
   upload:
+    name: upload ${{ matrix.loader }}
     needs: plan
     # The draft job is skipped for most runs, and a skipped job would
     # otherwise skip every job after it.
@@ -239,7 +241,7 @@ jobs:
           unzip -tq "upload/$JAR"
           {
             echo "### $JAR"
-            echo "Uploaded without the runtime's programs: $(stat -c %s "upload/$JAR") bytes,"
+            echo "Prepared for upload without the runtime's programs: $(stat -c %s "upload/$JAR") bytes,"
             echo "SHA-256 \`$(sha256sum "upload/$JAR" | cut -d ' ' -f 1)\`."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload to CurseForge

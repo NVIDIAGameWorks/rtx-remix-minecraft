@@ -120,6 +120,12 @@ try {
     $firstSection = [regex]::Match($notes, '(?m)^## ')
     $changelog = if ($firstSection.Success) { $notes.Substring($firstSection.Index) } else { $notes }
     $changelog = $changelog.TrimEnd()
+    # Notes without a level-two heading, or with the installer steps under
+    # one, would carry the download link into the changelog.
+    $downloadLink = [regex]::Match($changelog, '\S*/releases/download/\S*')
+    if ($downloadLink.Success) {
+        throw "The CurseForge changelog for '$Tag' would contain the download link '$($downloadLink.Value)', which CurseForge forbids. Keep download links above the first '## ' heading of the release notes."
+    }
     if ($changelog -and $Repository) {
         $changelog += "`n`nIssue and pull request numbers refer to " +
             "[github.com/$Repository](https://github.com/$Repository)."

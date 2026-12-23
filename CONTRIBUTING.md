@@ -511,7 +511,8 @@ and the world are not uploaded. A pre-release uploads as a beta file.
 
 The CurseForge changelog is the release notes from their first `## ` heading
 on. Keep what only fits the GitHub release above that heading: download links,
-which CurseForge forbids, the installer steps, and the table of files.
+which CurseForge forbids, the installer steps, and the table of files. A
+changelog that would still hold a GitHub download link stops the upload.
 
 The token is the repository's only secret, `CURSEFORGE_API_TOKEN`, and the
 upload job alone reads it. The organization has no deployment environments to
@@ -521,9 +522,12 @@ can only read the repository.
 
 A release event runs the workflow file of the tagged commit, so a release
 drafted from a commit without the workflow does not start it. Upload that
-release, or repeat a failed upload, from the Actions tab with the release's
-tag; re-running one failed job repeats one loader. The hold option leaves the
-files unreleased on CurseForge until a person releases them there.
+release from the Actions tab with the release's tag. To repeat a failed
+upload, re-run the failed jobs of its run, which repeats only those loaders. A
+new run from the Actions tab uploads every loader again, so after a fix to the
+workflow, remove from CurseForge any file the failed run already uploaded. The
+hold option leaves the files unreleased on CurseForge until a person releases
+them there.
 
 To rehearse an upload before publishing, run the workflow from the Actions tab
 with the draft's tag and hold ticked. A draft is refused without hold, so its
