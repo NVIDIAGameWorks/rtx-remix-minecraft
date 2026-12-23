@@ -3,10 +3,11 @@
 
 """The curseforge workflow: publishing a release uploads its loader JARs to the CurseForge project.
 
-It is the one workflow that holds a secret, so the text checks keep the token inside the upload step of one job
-and every action pinned by commit. The planning script is run for real against a release and a manifest written
-for the test, because what it decides is what CurseForge shows for the file. So is the script that turns the
-planned game versions into CurseForge's ids, against a version list written for the test."""
+It is the one workflow that holds a secret, so the text checks keep the token inside the upload step of one job,
+the repository token inside the two steps that read the release, and every action pinned by commit. The planning
+script is run for real against a release and a manifest written for the test, because what it decides is what
+CurseForge shows for the file. So is the script that turns the planned game versions into CurseForge's ids,
+against a version list written for the test."""
 
 import json
 import re
@@ -127,6 +128,7 @@ def plan(tmp_path: Path) -> Plan:
         prerelease: bool = False,
         body: str = NOTES,
         manifest: dict | None = None,
+        allow_draft: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         release = {
             "isDraft": draft,
@@ -155,6 +157,8 @@ def plan(tmp_path: Path) -> Plan:
             "-GitHubOutput",
             str(tmp_path / "output.txt"),
         ]
+        if allow_draft:
+            command.append("-AllowDraft")
         return subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", check=False)
 
     return invoke
@@ -329,6 +333,12 @@ def test_a_draft_is_refused(plan: Plan, tmp_path: Path):
     assert "draft" in refused(plan(draft=True), tmp_path)
 
 
+def test_a_draft_is_planned_for_a_run_that_may_upload_one(plan: Plan, tmp_path: Path):
+    include = json.loads(planned(plan(draft=True, allow_draft=True), tmp_path)["matrix"])["include"]
+
+    assert [entry["file"] for entry in include] == JARS
+
+
 def test_a_release_missing_a_loader_jar_is_refused(plan: Plan, tmp_path: Path):
     message = refused(plan(assets=JARS[:2] + OTHER_ASSETS), tmp_path)
 
@@ -385,14 +395,29 @@ def test_every_action_is_pinned_by_sha():
     assert pinned["actions/checkout"] == {m["action"]: m["sha"] for m in _uses(_lines(BUILD))}["actions/checkout"]
 
 
-def test_no_job_can_write_to_the_repository():
+def test_the_repository_token_only_reads_the_release():
+    lines = _lines(WORKFLOW)
+    upload = _job("upload", WORKFLOW)
+    action = next(i for i, line in enumerate(upload) if "itsmeow/curseforge-upload@" in line)
+
+    # GitHub shows a draft release to nothing less than contents: write, so both jobs ask for it and nothing else.
+    assert "permissions: {}" in lines
+    assert [line for line in lines if re.match(r"^\s+[\w-]+: (?:read|write)\s*$", line)] == [
+        "      contents: write"
+    ] * 2
+    # The token is handed to the two steps that run gh, never to a whole job, a checkout, or the upload action.
+    assert [line for line in lines if "github.token" in line] == ["          GH_TOKEN: ${{ github.token }}"] * 2
+    assert [line for line in upload[action:] if "GH_TOKEN" in line or "github.token" in line] == []
+    assert text().count("persist-credentials: false") == text().count("actions/checkout@") == 2
+
+
+def test_a_draft_is_uploaded_only_held_unreleased():
     lines = _lines(WORKFLOW)
 
-    assert "permissions: {}" in lines
-    assert "      contents: read" in _job("plan", WORKFLOW)
-    assert "      contents: read" in _job("upload", WORKFLOW)
-    assert [line for line in lines if re.match(r"^\s+[\w-]+: write\s*$", line)] == []
-    assert text().count("persist-credentials: false") == text().count("actions/checkout@") == 2
+    # One value decides both, so a draft's files cannot reach CurseForge released.
+    assert "  HOLD: ${{ inputs.hold || false }}" in lines
+    assert "          -AllowDraft:($env:HOLD -eq 'true')" in _job("plan", WORKFLOW)
+    assert "          manual_release: ${{ env.HOLD }}" in _job("upload", WORKFLOW)
 
 
 def test_only_the_upload_job_reads_the_token():

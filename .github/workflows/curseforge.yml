@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Uploads a published release's loader JARs to the mod's CurseForge project.
-# It starts when a person publishes a release, and from the Run workflow
-# button to repeat an upload or to upload a release published before this
-# workflow existed. A release event runs the workflow file of the tagged
-# commit, so only releases drafted from a commit that has this file start it
-# on their own.
+# Uploads a release's loader JARs to the mod's CurseForge project. It starts
+# when a person publishes a release, and from the Run workflow button to
+# repeat an upload, to upload a release published before this workflow
+# existed, or to rehearse a draft's upload with the files held unreleased. A
+# release event runs the workflow file of the tagged commit, so only releases
+# drafted from a commit that has this file start it on their own.
 
 name: curseforge
 
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag of the published release to upload, such as v0.2.0.
+        description: Tag of the release to upload, such as v0.2.0. A draft needs hold ticked.
         type: string
         required: true
       hold:
@@ -24,7 +24,9 @@ on:
         type: boolean
         default: false
 
-# Each job asks for what it needs; neither writes to the repository.
+# No step writes to the repository. Both jobs ask for contents: write because
+# GitHub shows a draft release and its files to nothing less, and a rehearsal
+# uploads a draft. The token reaches only the two steps that read the release.
 permissions: {}
 
 concurrency: curseforge-${{ github.event.release.tag_name || inputs.tag }}
@@ -33,6 +35,7 @@ env:
   RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
   # RTX Remix Renderer, https://www.curseforge.com/minecraft/mc-mods/rtx-remix-renderer
   CURSEFORGE_PROJECT_ID: "1762924"
+  HOLD: ${{ inputs.hold || false }}
 
 jobs:
   # Holds no secret. A fork that publishes its own release plans nothing, so
@@ -41,27 +44,35 @@ jobs:
     if: github.repository == 'NVIDIAGameWorks/rtx-remix-minecraft'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       releaseType: ${{ steps.plan.outputs.releaseType }}
       changelog: ${{ steps.plan.outputs.changelog }}
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       # This checkout supplies the planning script. The manifest comes from
-      # the released commit instead, which a manual run does not check out.
+      # the released commit instead, which a manual run does not check out. A
+      # draft has no tag until it is published, so its manifest is read from
+      # the commit it was drafted from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
       - name: Read the release and its manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --json isDraft,isPrerelease,body,assets > "$RUNNER_TEMP/release.json"
+            --json isDraft,isPrerelease,body,assets,targetCommitish > "$RUNNER_TEMP/release.json"
+          ref="refs/tags/$RELEASE_TAG"
+          if [ "$(jq -r .isDraft "$RUNNER_TEMP/release.json")" = true ]; then
+            ref=$(jq -r .targetCommitish "$RUNNER_TEMP/release.json")
+          fi
           gh api -X GET "repos/$GITHUB_REPOSITORY/contents/project-state.json" \
-            -f ref="refs/tags/$RELEASE_TAG" \
+            -f ref="$ref" \
             -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/project-state.json"
+      # Only a run that holds the files unreleased may plan a draft, so a
+      # draft's files never show on CurseForge before the release is public.
       - name: Plan one upload per loader
         id: plan
         shell: pwsh
@@ -72,6 +83,7 @@ jobs:
           -ProjectStatePath "$env:RUNNER_TEMP/project-state.json"
           -Repository $env:GITHUB_REPOSITORY
           -GitHubOutput $env:GITHUB_OUTPUT
+          -AllowDraft:($env:HOLD -eq 'true')
 
   # The only job that reads the CurseForge token: one step asks CurseForge for
   # its game versions and the last one uploads. The token is a repository
@@ -82,7 +94,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -163,4 +175,4 @@ jobs:
           release_type: ${{ needs.plan.outputs.releaseType }}
           changelog: ${{ needs.plan.outputs.changelog }}
           changelog_type: markdown
-          manual_release: ${{ inputs.hold || false }}
+          manual_release: ${{ env.HOLD }}

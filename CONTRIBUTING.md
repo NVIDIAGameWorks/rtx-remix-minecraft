@@ -516,13 +516,20 @@ which CurseForge forbids, the installer steps, and the table of files.
 The token is the repository's only secret, `CURSEFORGE_API_TOKEN`, and the
 upload job alone reads it. The organization has no deployment environments to
 scope it to, so any workflow on a branch pushed to this repository could read
-it; keep work branches on forks.
+it; keep work branches on forks. Both jobs ask for `contents: write`, because
+GitHub shows a draft release to nothing less, but no step writes to the
+repository and the upload action is never given that token.
 
 A release event runs the workflow file of the tagged commit, so a release
 drafted from a commit without the workflow does not start it. Upload that
 release, or repeat a failed upload, from the Actions tab with the release's
 tag; re-running one failed job repeats one loader. The hold option leaves the
 files unreleased on CurseForge until a person releases them there.
+
+To rehearse an upload before publishing, run the workflow from the Actions tab
+with the draft's tag and hold ticked. A draft is refused without hold, so its
+files never show on CurseForge before the release is public. Publishing the
+release uploads again, so remove the rehearsal's files on CurseForge first.
 
 ## Developer Certificate of Origin
 

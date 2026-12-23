@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Decides what the curseforge workflow uploads for one published release: one
-# JAR per loader the released commit's project-state.json declares, with the
-# name, game versions, dependency, and changelog CurseForge shows for it. It
-# reads the release as `gh release view --json isDraft,isPrerelease,body,assets`
-# wrote it and uploads nothing itself. Runs under Windows PowerShell 5.1 and
-# PowerShell 7.
+# Decides what the curseforge workflow uploads for one release: one JAR per
+# loader the released commit's project-state.json declares, with the name,
+# game versions, dependency, and changelog CurseForge shows for it. It reads
+# the release as `gh release view --json isDraft,isPrerelease,body,assets`
+# wrote it and uploads nothing itself. A draft is planned only with
+# -AllowDraft, which the workflow passes to a run that holds the files
+# unreleased. Runs under Windows PowerShell 5.1 and PowerShell 7.
 
 [CmdletBinding()]
 param(
@@ -14,7 +15,8 @@ param(
     [Parameter(Mandatory)][string]$ReleasePath,
     [Parameter(Mandatory)][string]$ProjectStatePath,
     [string]$Repository,
-    [string]$GitHubOutput
+    [string]$GitHubOutput,
+    [switch]$AllowDraft
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,8 +49,8 @@ try {
 
     $state = Read-JsonFile $ProjectStatePath 'The released project-state.json'
     $release = Read-JsonFile $ReleasePath 'The release description'
-    if ($release.isDraft) {
-        throw "Release '$Tag' is still a draft. Publish it before uploading to CurseForge."
+    if ($release.isDraft -and -not $AllowDraft) {
+        throw "Release '$Tag' is still a draft. Publish it, or run the workflow by hand with hold ticked to rehearse its upload."
     }
 
     $modVersion = [string]$state.mod.version
@@ -133,8 +135,9 @@ try {
             (New-Object System.Text.UTF8Encoding $false))
     }
 
+    $kind = if ($release.isDraft) { 'Draft release' } else { 'Release' }
     [Console]::Out.WriteLine(
-        "Release $Tag uploads as '$releaseType' for Minecraft ${minecraftVersion}: " +
+        "$kind $Tag uploads as '$releaseType' for Minecraft ${minecraftVersion}: " +
         (($uploads | ForEach-Object { $_.file }) -join ', '))
 } catch {
     # One unwrapped line, so the Actions log shows the whole reason as an error.
