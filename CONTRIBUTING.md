@@ -464,7 +464,9 @@ gate. On a pull request it also scans the added commit messages.
 
 The workflow uses read-only repository permissions and no secrets, including
 for fork pull requests. The builds fetch the pinned runtime from public
-Packman, so they need no credentials. Never add private ones to a workflow.
+Packman, so they need no credentials. Never add private ones to it. The one
+secret any workflow holds is the CurseForge token described under
+[Releases](#releases).
 Run `releaseArchive` locally when validating release packaging. A maintainer starts the separate
 [`release`](.github/workflows/release.yml) workflow described under
 [Releases](#releases).
@@ -496,6 +498,45 @@ A draft has no tag yet. A person writes the release notes from the squashed
 commits since the last release tag and pastes them into the draft, installs
 the draft's bundle on an RTX machine to smoke-test it, then publishes it;
 GitHub creates the tag at that moment. The release page is the changelog.
+
+Publishing starts the [`curseforge`](.github/workflows/curseforge.yml)
+workflow, which uploads each loader's JAR to the mod's CurseForge project.
+CurseForge refuses a file that contains a program, so the uploaded copies lack
+the runtime's `crashpad_handler.exe` and `usdg-converter.exe` and are otherwise
+the release JARs; the run's summary records each copy's size and SHA-256. Any
+other program in a JAR stops that upload. So does a Minecraft version, loader,
+or other game version that CurseForge does not list exactly once, so a file is
+never uploaded with a tag missing. The installer bundle, the Materials pack,
+and the world are not uploaded. A pre-release uploads as a beta file.
+
+The CurseForge changelog is the release notes from their first `## ` heading
+on. Keep what only fits the GitHub release above that heading: download links,
+which CurseForge forbids, the installer steps, and the table of files. A
+changelog that would still hold a GitHub download link stops the upload.
+
+The token is the repository's only secret, `CURSEFORGE_API_TOKEN`, and the
+upload job alone reads it. The organization has no deployment environments to
+scope it to, so any workflow on a branch pushed to this repository could read
+it; keep work branches on forks. The job that plans and the job that uploads
+can only read the repository.
+
+A release event runs the workflow file of the tagged commit, so a release
+drafted from a commit without the workflow does not start it. Upload that
+release from the Actions tab with the release's tag. To repeat a failed
+upload, re-run the failed jobs of its run, which repeats only those loaders. A
+new run from the Actions tab uploads every loader again, so after a fix to the
+workflow, remove from CurseForge any file the failed run already uploaded. The
+hold option leaves the files unreleased on CurseForge until a person releases
+them there.
+
+To rehearse an upload before publishing, run the workflow from the Actions tab
+with the draft's tag and hold ticked. A draft is refused without hold, so its
+files never show on CurseForge before the release is public. Publishing the
+release uploads again, so remove the rehearsal's files on CurseForge first.
+GitHub shows a draft to nothing below write access, so a run with hold starts
+one more job, the only one with `contents: write`. It holds no secret, runs no
+checkout, and writes nothing to the repository: it reads the draft and passes
+its JARs to the upload job as a one-day artifact of the run.
 
 ## Developer Certificate of Origin
 
