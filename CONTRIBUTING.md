@@ -500,14 +500,24 @@ the draft's bundle on an RTX machine to smoke-test it, then publishes it;
 GitHub creates the tag at that moment. The release page is the changelog.
 
 Publishing starts the [`curseforge`](.github/workflows/curseforge.yml)
-workflow, which uploads each loader's JAR to the mod's CurseForge project.
-CurseForge refuses a file that contains a program, so the uploaded copies lack
-the runtime's `crashpad_handler.exe` and `usdg-converter.exe` and are otherwise
-the release JARs; the run's summary records each copy's size and SHA-256. Any
-other program in a JAR stops that upload. So does a Minecraft version, loader,
-or other game version that CurseForge does not list exactly once, so a file is
+workflow, which uploads each loader's JAR to the mod's CurseForge project as
+two files. A release JAR holds the runtime for both architectures and is
+larger than CurseForge takes, so the workflow makes one copy per architecture
+without the other's runtime, as the installer does for one machine. The x64
+copy is the main file, which CurseForge's app installs, and the ARM64 copy is
+an additional file under it, for a person to download. CurseForge also refuses
+a file that contains a program, so the copies lack the runtime's
+`crashpad_handler.exe` and `usdg-converter.exe`. Every other entry is as the
+release JAR has it; the run's summary records each copy's size and SHA-256.
+
+Both copies are checked before either is uploaded. Any other program in a
+JAR stops that loader's upload, and so does a copy over `CURSEFORGE_MAX_BYTES`
+in the workflow. CurseForge does not publish its limit, so that value is a
+little over the largest file it is known to have taken; raise it once a larger
+one has gone through. A Minecraft version, loader, or other game version that
+CurseForge does not list exactly once also stops the upload, so a file is
 never uploaded with a tag missing. The installer bundle, the Materials pack,
-and the world are not uploaded. A pre-release uploads as a beta file.
+and the world are not uploaded. A pre-release uploads as beta files.
 
 The CurseForge changelog is the release notes from their first `## ` heading
 on. Keep what only fits the GitHub release above that heading: download links,
@@ -524,8 +534,10 @@ A release event runs the workflow file of the tagged commit, so a release
 drafted from a commit without the workflow does not start it. Upload that
 release from the Actions tab with the release's tag. To repeat a failed
 upload, re-run the failed jobs of its run, which repeats only those loaders. A
-new run from the Actions tab uploads every loader again, so after a fix to the
-workflow, remove from CurseForge any file the failed run already uploaded. The
+re-run uploads both of a loader's files, so if its main file had already gone
+up, remove that file from CurseForge first. A new run from the Actions tab
+uploads every loader again, so after a fix to the workflow, remove from
+CurseForge any file the failed run already uploaded. The
 hold option leaves the files unreleased on CurseForge until a person releases
 them there.
 
