@@ -52,6 +52,10 @@ public class RemixAPI {
 
     private RemixAPI() {}
 
+    RemixAPI(boolean initialized) {
+        this.initialized = initialized;
+    }
+
     public static long makeVersion(int major, int minor, int patch) {
         return ((long) major << 48) | ((long) minor << 16) | (long) patch;
     }
@@ -681,44 +685,53 @@ public class RemixAPI {
 
     /**
      * Draws a mesh instance from an {@link InstanceInfo}, allocating and
-     * freeing the pNext extension chain automatically.
+     * freeing the temporary pNext extension chain automatically.
+     *
+     * <p>Ownership: every native extension allocated for this call is chained
+     * together and freed once from the chain head before returning. If
+     * {@code info.blendExt} is present, its cached {@code nativePtr} is cleared
+     * after the chain is freed so a subsequent {@link InstanceInfoBlendEXT#freeNative()}
+     * is a safe no-op.</p>
      */
     public void drawInstance(InstanceInfo info) {
-        long bonePNext = 0;
-        long gpuPNext = 0;
         long blendPNext = 0;
         long pNext = 0;
         try {
             if (info.boneTransformsExt != null
                     && info.boneTransformsExt.transformData != null) {
-                bonePNext = RemixBridge.allocBoneTransformsExt(
+                pNext = allocBoneTransformsExt(
                         info.boneTransformsExt.transformData,
                         info.boneTransformsExt.count, pNext);
-                pNext = bonePNext;
             }
             if (info.gpuInstancingExt != null
                     && info.gpuInstancingExt.transformData != null
                     && info.gpuInstancingExt.count > 0) {
-                gpuPNext = RemixBridge.allocGpuInstancingExt(
+                pNext = allocGpuInstancingExt(
                         info.gpuInstancingExt.transformData,
                         info.gpuInstancingExt.count, pNext);
-                pNext = gpuPNext;
             }
             if (info.blendExt != null) {
-                blendPNext = info.blendExt.allocNative(pNext);
+                blendPNext = allocBlendExt(info.blendExt, pNext);
                 pNext = blendPNext;
             }
             drawInstance(info.mesh, info.transform.matrix,
                     info.categoryFlags, info.doubleSided, pNext);
         } finally {
-            if (blendPNext != 0) RemixBridge.freeExt(blendPNext);
-            if (gpuPNext != 0) RemixBridge.freeExt(gpuPNext);
-            if (bonePNext != 0) RemixBridge.freeExt(bonePNext);
+            if (pNext != 0) freeExt(pNext);
+            if (blendPNext != 0 && info.blendExt != null
+                    && info.blendExt.nativePtr == blendPNext) {
+                info.blendExt.nativePtr = 0;
+            }
         }
     }
 
     /**
      * Draws many instances of the same mesh using GPU instancing transforms.
+     *
+     * <p>Ownership: allocates a temporary GPU instancing extension node linked
+     * in front of {@code pNext} and frees only that single node before
+     * returning. Ownership of {@code pNext} and any nodes behind it stays with
+     * the caller.</p>
      *
      * @param pNext pre-allocated extension chain to append after GPU instancing,
      *              such as a cached blend extension. Ownership stays with caller.
@@ -729,12 +742,32 @@ public class RemixAPI {
         if (instanceCount <= 0) return;
         checkInitialized();
 
-        long gpuPNext = RemixBridge.allocGpuInstancingExt(transforms, instanceCount, pNext);
+        long gpuPNext = allocGpuInstancingExt(transforms, instanceCount, pNext);
         try {
             drawInstance(meshHandle, IDENTITY_TRANSFORM, categoryFlags, doubleSided, gpuPNext);
         } finally {
-            RemixBridge.freeExt(gpuPNext);
+            freeSingleExt(gpuPNext);
         }
+    }
+
+    long allocBoneTransformsExt(ByteBuffer transforms, int count, long chainNext) {
+        return RemixBridge.allocBoneTransformsExt(transforms, count, chainNext);
+    }
+
+    long allocGpuInstancingExt(ByteBuffer transforms, int count, long chainNext) {
+        return RemixBridge.allocGpuInstancingExt(transforms, count, chainNext);
+    }
+
+    long allocBlendExt(InstanceInfoBlendEXT blendExt, long chainNext) {
+        return blendExt.allocNative(chainNext);
+    }
+
+    void freeExt(long extPtr) {
+        RemixBridge.freeExt(extPtr);
+    }
+
+    void freeSingleExt(long extPtr) {
+        RemixBridge.freeSingleExt(extPtr);
     }
 
     // ─── lights ──────────────────────────────────────────────────────────

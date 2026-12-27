@@ -456,8 +456,11 @@ public final class RemixBridge {
             float fovY, float aspect, float nearPlane, float farPlane,
             long chainNext);
 
-    /** Frees a C-heap extension struct. Safe to call with 0. */
+    /** Frees a C-heap extension struct and the entire pNext chain behind it. Safe to call with 0. */
     public static native void freeExt(long extPtr);
+
+    /** Frees a single C-heap extension struct without following pNext. Safe to call with 0. */
+    public static native void freeSingleExt(long extPtr);
 
     // ─── Tracy profiling ─────────────────────────────────────────────────
 

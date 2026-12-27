@@ -2146,33 +2146,47 @@ Java_com_nvidia_rtxremix_RemixBridge_allocCameraParamExt(JNIEnv*, jclass,
     return (jlong)(uintptr_t)ext;
 }
 
-JNIEXPORT void JNICALL
-Java_com_nvidia_rtxremix_RemixBridge_freeExt(JNIEnv*, jclass, jlong extPtr)
+static void* freeSingleExtNode(void* current)
 {
     struct ExtHeader {
         uint32_t sType;
         void* pNext;
     };
 
+    auto* header = (ExtHeader*)current;
+    uint32_t sType = header->sType;
+    void* next = header->pNext;
+
+    // For bone/gpu-instancing extensions, also free the copied transform array.
+    if (sType == REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_BONE_TRANSFORMS_EXT) {
+        auto* bone = (remixapi_InstanceInfoBoneTransformsEXT*)current;
+        delete[] (uint8_t*)bone->boneTransforms_values;
+    } else if (sType == REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_GPU_INSTANCING_EXT) {
+        auto* gpu = (remixapi_InstanceInfoGpuInstancingEXT*)current;
+        delete[] (uint8_t*)gpu->instanceTransforms_values;
+    }
+
+    // All extension structs are allocated with operator new, so this is safe
+    // regardless of the actual type -- they're all POD-like.
+    operator delete(current);
+    return next;
+}
+
+JNIEXPORT void JNICALL
+Java_com_nvidia_rtxremix_RemixBridge_freeExt(JNIEnv*, jclass, jlong extPtr)
+{
     void* current = (void*)(uintptr_t)extPtr;
     while (current != nullptr) {
-        auto* header = (ExtHeader*)current;
-        uint32_t sType = header->sType;
-        void* next = header->pNext;
+        current = freeSingleExtNode(current);
+    }
+}
 
-        // For bone/gpu-instancing extensions, also free the copied transform array.
-        if (sType == REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_BONE_TRANSFORMS_EXT) {
-            auto* bone = (remixapi_InstanceInfoBoneTransformsEXT*)current;
-            delete[] (uint8_t*)bone->boneTransforms_values;
-        } else if (sType == REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_GPU_INSTANCING_EXT) {
-            auto* gpu = (remixapi_InstanceInfoGpuInstancingEXT*)current;
-            delete[] (uint8_t*)gpu->instanceTransforms_values;
-        }
-
-        // All extension structs are allocated with operator new, so this is safe
-        // regardless of the actual type -- they're all POD-like.
-        operator delete(current);
-        current = next;
+JNIEXPORT void JNICALL
+Java_com_nvidia_rtxremix_RemixBridge_freeSingleExt(JNIEnv*, jclass, jlong extPtr)
+{
+    void* current = (void*)(uintptr_t)extPtr;
+    if (current != nullptr) {
+        freeSingleExtNode(current);
     }
 }
 
