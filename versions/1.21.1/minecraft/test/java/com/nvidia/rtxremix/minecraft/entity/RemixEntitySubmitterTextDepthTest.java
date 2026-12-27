@@ -61,4 +61,12 @@ class RemixEntitySubmitterTextDepthTest {
         assertTrue(RemixEntitySubmitter.surfaceDepth(false, 3, 0)
                 > RemixEntitySubmitter.surfaceDepth(false, 2, 0));
     }
+
+    @Test
+    void mapDecorationsStandClearOfTheMapAndStayInPaintOrder() {
+        float first = RemixEntitySubmitter.decorationDepth(0, 0);
+        float second = RemixEntitySubmitter.decorationDepth(0, 1);
+        assertTrue(first > 0f);
+        assertTrue(second > first);
+    }
 }
