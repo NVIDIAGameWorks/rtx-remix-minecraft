@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Decides what the curseforge workflow uploads for one release: one JAR per
-# loader the released commit's project-state.json declares, with the name,
-# game versions, dependency, and changelog CurseForge shows for it. It reads
+# Decides what the curseforge workflow uploads for one release: for each
+# loader the released commit's project-state.json declares, the release JAR to
+# fetch and the two files the workflow makes from it, with the names, game
+# versions, dependency, and changelog CurseForge shows for them. It reads
 # the release as `gh release view --json isDraft,isPrerelease,body,assets`
 # wrote it and uploads nothing itself. Each upload carries the API URL of the
 # asset it was planned from, so the upload fetches that asset and no other. A
@@ -27,6 +28,18 @@ $ErrorActionPreference = 'Stop'
 # need nothing beyond the loader.
 $loaderRelations = @{
     fabric = 'fabric-api:requiredDependency'
+}
+
+# A release JAR holds the runtime for every architecture, which makes it
+# larger than CurseForge takes. Each loader is uploaded as one copy per
+# architecture, holding that architecture's runtime alone. CurseForge's app
+# installs a project's main files only, so the x64 copy is the main file and
+# the ARM64 copy an additional file under it, for a person to download.
+$mainArchitecture = 'win64'
+$additionalArchitecture = 'arm64'
+$architectureNames = @{
+    win64 = 'x64'
+    arm64 = 'ARM64'
 }
 
 function Read-JsonFile {
@@ -70,6 +83,16 @@ try {
     }
     $version = $versionProperty.Value
 
+    # The workflow has one upload step for each of the two files, so a release
+    # built for anything else would leave a runtime in no file, or plan a file
+    # without one.
+    $architectures = @($state.architectures | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ } | Sort-Object)
+    $planned = @($mainArchitecture, $additionalArchitecture | Sort-Object)
+    if (($architectures -join ',') -cne ($planned -join ',')) {
+        $declared = if ($architectures.Count -gt 0) { $architectures -join ', ' } else { 'none' }
+        throw "Tag '$Tag' declares the architectures $declared in its project-state.json, but the upload is planned for exactly $($planned -join ' and ')."
+    }
+
     # CurseForge files Minecraft versions under a type named for the minor
     # release, and other games reuse the same version names, so the type is
     # part of the request: "Minecraft 1.21:1.21.1".
@@ -95,13 +118,19 @@ try {
             throw "Release '$Tag' does not say where to download '$file'."
         }
         $relations = if ($loaderRelations.ContainsKey($loaderId)) { $loaderRelations[$loaderId] } else { '' }
+        $title = "$($state.mod.displayName) $modVersion"
         $uploads += [ordered]@{
             loader = $loaderId
             file = $file
             assetUrl = $assetUrl
-            displayName = "$($state.mod.displayName) $modVersion ($loaderName)"
             gameVersions = "$minecraftGameVersion,$loaderName,Java $($version.minecraft.javaTarget),Client,Server"
             relations = $relations
+            mainArchitecture = $mainArchitecture
+            mainFile = $file -replace '\.jar$', "-$mainArchitecture.jar"
+            mainDisplayName = "$title ($loaderName, $($architectureNames[$mainArchitecture]))"
+            additionalArchitecture = $additionalArchitecture
+            additionalFile = $file -replace '\.jar$', "-$additionalArchitecture.jar"
+            additionalDisplayName = "$title ($loaderName, $($architectureNames[$additionalArchitecture]))"
         }
     }
     if ($uploads.Count -eq 0) {

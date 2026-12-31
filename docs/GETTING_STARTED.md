@@ -395,10 +395,10 @@ Run GPU benchmarks and launch checks locally when relevant. The
 manifest-derived release files and saves their bridge DLLs and PDBs as the
 `minecraft-bridge-release` Actions artifact. A maintainer starts it manually.
 Publishing the release starts the
-[`curseforge`](../.github/workflows/curseforge.yml) workflow, which uploads the
-loader JARs to CurseForge and holds the only secret. See
-[Releases](../CONTRIBUTING.md#releases). Runtime fetching has the publication
-prerequisite described in [Get A Runtime](#get-a-runtime).
+[`curseforge`](../.github/workflows/curseforge.yml) workflow, which uploads
+each loader JAR to CurseForge as one file per architecture and holds the only
+secret. See [Releases](../CONTRIBUTING.md#releases). Runtime fetching has the
+publication prerequisite described in [Get A Runtime](#get-a-runtime).
 
 ## Choosing A Launch Workflow
 
@@ -575,7 +575,7 @@ points to a bridge that was not rebuilt or loaded, or the wrong architecture.
 For an ARM64 toolset failure,
 `:<loader-id>:verifyPackageJar -Parch=win64` checks one loader's
 single-architecture package contents without running the tests. The universal
-CurseForge JAR and installer always need both toolchains; local
+release JAR and installer always need both toolchains; local
 single-architecture JARs can still be built with `package -Parch=win64`.
 
 ## Where To Go Next

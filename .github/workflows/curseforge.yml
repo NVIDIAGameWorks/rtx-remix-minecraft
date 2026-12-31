@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Uploads a release's loader JARs to the mod's CurseForge project. It starts
-# when a person publishes a release, and from the Run workflow button to
-# upload a release published before this workflow existed, to upload again
-# after a fix to the workflow, or to rehearse a draft's upload with the files
-# held unreleased. A release event runs the workflow file of the tagged
-# commit, so only releases drafted from a commit that has this file start it
-# on their own.
+# Uploads a release's loader JARs to the mod's CurseForge project, each as one
+# file per architecture. It starts when a person publishes a release, and from
+# the Run workflow button to upload a release published before this workflow
+# existed, to upload again after a fix to the workflow, or to rehearse a
+# draft's upload with the files held unreleased. A release event runs the
+# workflow file of the tagged commit, so only releases drafted from a commit
+# that has this file start it on their own.
 
 name: curseforge
 
@@ -35,6 +35,10 @@ env:
   RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
   # RTX Remix Renderer, https://www.curseforge.com/minecraft/mc-mods/rtx-remix-renderer
   CURSEFORGE_PROJECT_ID: "1762924"
+  # CurseForge does not publish the largest file it takes. It has taken 624 MB
+  # and refused 947 MB. This is a little over the largest file known to go
+  # through; raise it once CurseForge has taken a larger one.
+  CURSEFORGE_MAX_BYTES: "650000000"
 
 jobs:
   # Stages a draft for a rehearsal. It starts only for a manual run that holds
@@ -132,7 +136,7 @@ jobs:
             -f ref="refs/tags/$RELEASE_TAG" \
             -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/project-state.json"
           echo "staged=false" >> "$GITHUB_OUTPUT"
-      - name: Plan one upload per loader
+      - name: Plan each loader's two files
         id: plan
         shell: pwsh
         env:
@@ -147,10 +151,11 @@ jobs:
           -AllowDraft:($env:STAGED -eq 'true')
 
   # The only job that reads the CurseForge token: one step asks CurseForge for
-  # its game versions and the last one uploads. The token is a repository
+  # its game versions and two upload a file each. The token is a repository
   # secret because the organization has no deployment environments to scope it
   # to. A loader that fails leaves the others to finish; re-run the failed job
-  # to repeat that loader alone.
+  # to repeat that loader alone, after removing from CurseForge a main file it
+  # had already uploaded, whose id is in the run's summary.
   upload:
     name: upload ${{ matrix.loader }}
     needs: plan
@@ -165,6 +170,10 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       JAR: ${{ matrix.file }}
+      MAIN_JAR: ${{ matrix.mainFile }}
+      MAIN_ARCHITECTURE: ${{ matrix.mainArchitecture }}
+      ADDITIONAL_JAR: ${{ matrix.additionalFile }}
+      ADDITIONAL_ARCHITECTURE: ${{ matrix.additionalArchitecture }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,31 +238,93 @@ jobs:
           if [ -s "$RUNNER_TEMP/programs.txt" ]; then
             xargs -d '\n' zip -q -d "upload/$JAR" < "$RUNNER_TEMP/programs.txt"
           fi
-      # Only the two programs above are known to be safe to drop, so any
-      # other one stops the upload for a person to decide.
-      - name: Refuse a JAR CurseForge would reject
+      # The release JAR holds the runtime for both architectures and is larger
+      # than CurseForge takes. Each architecture gets a copy without the
+      # other's runtime, which is what the installer assembles for one
+      # machine. zip fails when it finds nothing to delete, so a release JAR
+      # that lacks either runtime stops here.
+      - name: Make one copy per architecture
         run: |
-          unzip -Z1 "upload/$JAR" > "$RUNNER_TEMP/entries.txt"
-          if grep -iE '\.(exe|bat|cmd|com|msi|scr|ps1|vbs|sh)$' "$RUNNER_TEMP/entries.txt"; then
-            echo "::error::$JAR still contains the files listed above, which CurseForge refuses."
-            exit 1
-          fi
-          unzip -tq "upload/$JAR"
-          {
-            echo "### $JAR"
-            echo "Prepared for upload without the runtime's programs: $(stat -c %s "upload/$JAR") bytes,"
-            echo "SHA-256 \`$(sha256sum "upload/$JAR" | cut -d ' ' -f 1)\`."
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload to CurseForge
+          cp "upload/$JAR" "upload/$MAIN_JAR"
+          mv "upload/$JAR" "upload/$ADDITIONAL_JAR"
+          zip -q -d "upload/$MAIN_JAR" "native/remix-sdk-$ADDITIONAL_ARCHITECTURE/*"
+          zip -q -d "upload/$ADDITIONAL_JAR" "native/remix-sdk-$MAIN_ARCHITECTURE/*"
+      # Both copies are checked before either is uploaded, so a copy that
+      # fails here never leaves a loader with one of its two files. CurseForge
+      # can still refuse a copy that passes, because its size limit is not
+      # published. Only the two programs above are known to be safe to drop,
+      # so any other one stops the upload for a person to decide.
+      - name: Refuse a copy CurseForge would reject
+        run: |
+          check() {
+            local jar="$1" architecture="$2" runtimes bytes
+            unzip -Z1 "upload/$jar" > "$RUNNER_TEMP/entries.txt"
+            if grep -iE '\.(exe|bat|cmd|com|msi|scr|ps1|vbs|sh)$' "$RUNNER_TEMP/entries.txt"; then
+              echo "::error::$jar still contains the files listed above, which CurseForge refuses."
+              exit 1
+            fi
+            runtimes=$(grep -oE '^native/remix-sdk-[^/]+/' "$RUNNER_TEMP/entries.txt" | sort -u || true)
+            if [ "$runtimes" != "native/remix-sdk-$architecture/" ] ||
+              ! grep -qxF "native/remix-sdk-$architecture/d3d9.dll" "$RUNNER_TEMP/entries.txt" ||
+              ! grep -qxF "native/remix-sdk-$architecture/remixbridge.dll" "$RUNNER_TEMP/entries.txt"; then
+              echo "::error::$jar does not hold the $architecture runtime and no other."
+              exit 1
+            fi
+            bytes=$(stat -c %s "upload/$jar")
+            if [ "$bytes" -gt "$CURSEFORGE_MAX_BYTES" ]; then
+              echo "::error::$jar is $bytes bytes, over the $CURSEFORGE_MAX_BYTES CurseForge is known to take."
+              exit 1
+            fi
+            unzip -tq "upload/$jar"
+            {
+              echo "### $jar"
+              echo "Prepared for upload with the $architecture runtime alone and without its programs:"
+              echo "$bytes bytes, SHA-256 \`$(sha256sum "upload/$jar" | cut -d ' ' -f 1)\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          check "$MAIN_JAR" "$MAIN_ARCHITECTURE"
+          check "$ADDITIONAL_JAR" "$ADDITIONAL_ARCHITECTURE"
+      # CurseForge's app installs a project's main files only, so the x64 copy
+      # is the main file and carries the game versions and the dependency.
+      - name: Upload the main file to CurseForge
+        id: main
         uses: itsmeow/curseforge-upload@db1382b7613c1bb2caa8d1b5c9eb038b789e4bd0 # v3.2.2
         with:
           token: ${{ secrets.CURSEFORGE_API_TOKEN }}
           project_id: ${{ env.CURSEFORGE_PROJECT_ID }}
           game_endpoint: minecraft
-          file_path: upload/${{ matrix.file }}
-          display_name: ${{ matrix.displayName }}
+          file_path: upload/${{ matrix.mainFile }}
+          display_name: ${{ matrix.mainDisplayName }}
           game_versions: ${{ steps.versions.outputs.ids }}
           relations: ${{ matrix.relations }}
+          release_type: ${{ needs.plan.outputs.releaseType }}
+          changelog: ${{ needs.plan.outputs.changelog }}
+          changelog_type: markdown
+          manual_release: ${{ inputs.hold || false }}
+      # Given no parent, the action would upload the ARM64 copy as a file of
+      # its own, without game versions. The id also tells whoever re-runs a
+      # half-finished loader which file to remove first.
+      - name: Record the main file's id
+        env:
+          MAIN_FILE_ID: ${{ steps.main.outputs.id }}
+        run: |
+          if [ -z "$MAIN_FILE_ID" ]; then
+            echo "::error::CurseForge gave no id for $MAIN_JAR, so $ADDITIONAL_JAR has no file to go under. Remove $MAIN_JAR from CurseForge before re-running."
+            exit 1
+          fi
+          echo "$MAIN_JAR is file $MAIN_FILE_ID on CurseForge." >> "$GITHUB_STEP_SUMMARY"
+      # The ARM64 copy goes under the main file as an additional file, for a
+      # person to download. CurseForge files an additional file under its
+      # parent's game versions and takes none for it.
+      - name: Upload the additional file to CurseForge
+        uses: itsmeow/curseforge-upload@db1382b7613c1bb2caa8d1b5c9eb038b789e4bd0 # v3.2.2
+        with:
+          token: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          project_id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          game_endpoint: minecraft
+          parent_file_id: ${{ steps.main.outputs.id }}
+          file_path: upload/${{ matrix.additionalFile }}
+          display_name: ${{ matrix.additionalDisplayName }}
           release_type: ${{ needs.plan.outputs.releaseType }}
           changelog: ${{ needs.plan.outputs.changelog }}
           changelog_type: markdown
