@@ -86,7 +86,7 @@ try {
     # The workflow has one upload step for each of the two files, so a release
     # built for anything else would leave a runtime in no file, or plan a file
     # without one.
-    $architectures = @($state.architectures | ForEach-Object { [string]$_ } | Sort-Object)
+    $architectures = @($state.architectures | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ } | Sort-Object)
     $planned = @($mainArchitecture, $additionalArchitecture | Sort-Object)
     if (($architectures -join ',') -cne ($planned -join ',')) {
         $declared = if ($architectures.Count -gt 0) { $architectures -join ', ' } else { 'none' }

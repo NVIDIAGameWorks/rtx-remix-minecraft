@@ -151,11 +151,11 @@ jobs:
           -AllowDraft:($env:STAGED -eq 'true')
 
   # The only job that reads the CurseForge token: one step asks CurseForge for
-  # its game versions and the last two upload a file each. The token is a
-  # repository secret because the organization has no deployment environments
-  # to scope it to. A loader that fails leaves the others to finish; re-run
-  # the failed job to repeat that loader alone, after removing from CurseForge
-  # a main file it had already uploaded.
+  # its game versions and two upload a file each. The token is a repository
+  # secret because the organization has no deployment environments to scope it
+  # to. A loader that fails leaves the others to finish; re-run the failed job
+  # to repeat that loader alone, after removing from CurseForge a main file it
+  # had already uploaded, whose id is in the run's summary.
   upload:
     name: upload ${{ matrix.loader }}
     needs: plan
@@ -249,10 +249,11 @@ jobs:
           mv "upload/$JAR" "upload/$ADDITIONAL_JAR"
           zip -q -d "upload/$MAIN_JAR" "native/remix-sdk-$ADDITIONAL_ARCHITECTURE/*"
           zip -q -d "upload/$ADDITIONAL_JAR" "native/remix-sdk-$MAIN_ARCHITECTURE/*"
-      # Both copies are checked before either is uploaded, so a copy
-      # CurseForge would refuse never leaves a loader with one of its two
-      # files. Only the two programs above are known to be safe to drop, so
-      # any other one stops the upload for a person to decide.
+      # Both copies are checked before either is uploaded, so a copy that
+      # fails here never leaves a loader with one of its two files. CurseForge
+      # can still refuse a copy that passes, because its size limit is not
+      # published. Only the two programs above are known to be safe to drop,
+      # so any other one stops the upload for a person to decide.
       - name: Refuse a copy CurseForge would reject
         run: |
           check() {
@@ -300,6 +301,18 @@ jobs:
           changelog: ${{ needs.plan.outputs.changelog }}
           changelog_type: markdown
           manual_release: ${{ inputs.hold || false }}
+      # Given no parent, the action would upload the ARM64 copy as a file of
+      # its own, without game versions. The id also tells whoever re-runs a
+      # half-finished loader which file to remove first.
+      - name: Record the main file's id
+        env:
+          MAIN_FILE_ID: ${{ steps.main.outputs.id }}
+        run: |
+          if [ -z "$MAIN_FILE_ID" ]; then
+            echo "::error::CurseForge gave no id for $MAIN_JAR, so $ADDITIONAL_JAR has no file to go under. Remove $MAIN_JAR from CurseForge before re-running."
+            exit 1
+          fi
+          echo "$MAIN_JAR is file $MAIN_FILE_ID on CurseForge." >> "$GITHUB_STEP_SUMMARY"
       # The ARM64 copy goes under the main file as an additional file, for a
       # person to download. CurseForge files an additional file under its
       # parent's game versions and takes none for it.

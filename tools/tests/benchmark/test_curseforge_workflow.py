@@ -318,11 +318,13 @@ def test_a_tag_qualified_by_minecraft_version_plans_that_target(plan: Plan, tmp_
 
 
 @pytest.mark.parametrize(
-    "architectures",
-    [["win64"], ["arm64", "win64", "x86"], None],
-    ids=["one architecture", "a third architecture", "none declared"],
+    ("architectures", "declared"),
+    [(["win64"], "win64"), (["arm64", "win64", "x86"], "arm64, win64, x86"), ([], "none"), (None, "none")],
+    ids=["one architecture", "a third architecture", "an empty list", "none declared"],
 )
-def test_a_release_built_for_other_architectures_is_refused(plan: Plan, tmp_path: Path, architectures: list | None):
+def test_a_release_built_for_other_architectures_is_refused(
+    plan: Plan, tmp_path: Path, architectures: list | None, declared: str
+):
     # The upload job has one step for the x64 file and one for the ARM64 file under it, so a release built for
     # anything else has a runtime no step would upload, or lacks one a step expects.
     manifest = {key: value for key, value in MANIFEST.items() if key != "architectures"}
@@ -331,8 +333,8 @@ def test_a_release_built_for_other_architectures_is_refused(plan: Plan, tmp_path
 
     message = refused(plan(manifest=manifest), tmp_path)
 
-    assert "win64" in message
-    assert "arm64" in message
+    assert f"declares the architectures {declared} in its project-state.json" in message
+    assert "planned for exactly arm64 and win64" in message
 
 
 def test_the_order_architectures_are_declared_in_does_not_choose_the_main_file(plan: Plan, tmp_path: Path):
@@ -426,14 +428,21 @@ def test_the_repository_manifest_plans_every_declared_loader(plan: Plan, tmp_pat
     manifest = json.loads((util.PROJECT_DIR / "project-state.json").read_text(encoding="utf-8"))
     version = manifest["mod"]["version"]
     minecraft = manifest["defaultMinecraftVersion"]
-    loaders = list(manifest["versions"][minecraft]["loaders"])
+    loaders = manifest["versions"][minecraft]["loaders"]
     assets = [f"{manifest['mod']['id']}-{version}-mc{minecraft}-{loader}.jar" for loader in loaders]
 
     values = planned(plan(f"v{version}", assets=assets, manifest=manifest), tmp_path)
 
     include = json.loads(values["matrix"])["include"]
-    assert [entry["loader"] for entry in include] == loaders
+    assert [entry["loader"] for entry in include] == list(loaders)
     assert [entry["file"] for entry in include] == assets
+    # Each copy is named as Gradle names a JAR packaged for that one architecture.
+    for entry in include:
+        pattern = loaders[entry["loader"]]["packagedArtifact"]["pattern"]
+        for file in ("main", "additional"):
+            assert entry[f"{file}File"] == pattern.format(
+                modVersion=version, minecraftVersion=minecraft, architecture=entry[f"{file}Architecture"]
+            )
 
 
 def text() -> str:
@@ -538,12 +547,20 @@ def test_a_fork_never_uploads():
     assert "    if: ${{ !cancelled() && needs.plan.result == 'success' }}" in upload
 
 
-def uploads() -> list[list[str]]:
-    """The lines of each step of the upload job that hands a file to CurseForge, in order."""
+def upload_steps() -> list[list[str]]:
+    """The lines of each step of the upload job, in order."""
     upload = _job("upload", WORKFLOW)
     starts = [i for i, line in enumerate(upload) if re.match(r"^      - ", line)]
-    steps = [upload[start:end] for start, end in zip(starts, [*starts[1:], len(upload)], strict=True)]
-    return [step for step in steps if any("itsmeow/curseforge-upload@" in line for line in step)]
+    return [upload[start:end] for start, end in zip(starts, [*starts[1:], len(upload)], strict=True)]
+
+
+def is_upload(step: list[str]) -> bool:
+    return any("itsmeow/curseforge-upload@" in line for line in step)
+
+
+def uploads() -> list[list[str]]:
+    """The lines of each step of the upload job that hands a file to CurseForge, in order."""
+    return [step for step in upload_steps() if is_upload(step)]
 
 
 def test_the_jar_is_cleaned_split_and_checked_before_anything_is_uploaded():
@@ -554,8 +571,8 @@ def test_the_jar_is_cleaned_split_and_checked_before_anything_is_uploaded():
     check = next(i for i, line in enumerate(upload) if "exe|bat" in line)
     action = next(i for i, line in enumerate(upload) if "itsmeow/curseforge-upload@" in line)
 
-    # Both copies are checked before the first upload, so a copy CurseForge would refuse never leaves a loader
-    # with one of its two files.
+    # Both copies are checked before the first upload, so a copy that fails a check never leaves a loader with one
+    # of its two files.
     assert download < remove < split_step < check < action
     assert "exit 1" in [line.strip() for line in upload[check:action]]
 
@@ -565,6 +582,16 @@ def test_each_copy_loses_the_other_architectures_runtime():
 
     assert 'zip -q -d "upload/$MAIN_JAR" "native/remix-sdk-$ADDITIONAL_ARCHITECTURE/*"' in bodies
     assert 'zip -q -d "upload/$ADDITIONAL_JAR" "native/remix-sdk-$MAIN_ARCHITECTURE/*"' in bodies
+
+
+def test_each_copy_is_checked_for_its_own_runtime_before_anything_is_uploaded():
+    steps = upload_steps()
+    before = "\n".join(_run_bodies([line for step in steps[: steps.index(uploads()[0])] for line in step]))
+
+    for library in ("d3d9.dll", "remixbridge.dll"):
+        assert f'grep -qxF "native/remix-sdk-$architecture/{library}"' in before
+    assert 'check "$MAIN_JAR" "$MAIN_ARCHITECTURE"' in before
+    assert 'check "$ADDITIONAL_JAR" "$ADDITIONAL_ARCHITECTURE"' in before
 
 
 def test_a_copy_larger_than_curseforge_has_accepted_stops_before_anything_is_uploaded():
@@ -596,3 +623,21 @@ def test_the_x64_copy_is_the_main_file_and_the_arm64_copy_goes_under_it():
         assert "          release_type: ${{ needs.plan.outputs.releaseType }}" in step
         assert "          changelog: ${{ needs.plan.outputs.changelog }}" in step
         assert "          project_id: ${{ env.CURSEFORGE_PROJECT_ID }}" in step
+
+
+def test_the_additional_file_is_never_uploaded_without_a_parent():
+    steps = upload_steps()
+    first, second = (i for i, step in enumerate(steps) if is_upload(step))
+
+    # The action uploads a file of its own when its parent is empty, so the id is checked between the two uploads.
+    assert second == first + 2
+    guard = steps[first + 1]
+    assert "          MAIN_FILE_ID: ${{ steps.main.outputs.id }}" in guard
+    assert [line for line in guard if re.match(r"^\s+(if|continue-on-error):", line)] == []
+    (body,) = _run_bodies(guard)
+    missing, recorded = body.split("\n          fi\n")
+    assert missing.strip().startswith('if [ -z "$MAIN_FILE_ID" ]; then')
+    assert missing.endswith("exit 1")
+    # A loader that stops after this is re-run by hand, which starts with removing this file from CurseForge.
+    assert "$MAIN_FILE_ID" in recorded
+    assert recorded.strip().endswith('>> "$GITHUB_STEP_SUMMARY"')

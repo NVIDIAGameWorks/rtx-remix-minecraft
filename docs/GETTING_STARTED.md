@@ -397,9 +397,8 @@ manifest-derived release files and saves their bridge DLLs and PDBs as the
 Publishing the release starts the
 [`curseforge`](../.github/workflows/curseforge.yml) workflow, which uploads
 each loader JAR to CurseForge as one file per architecture and holds the only
-secret. See
-[Releases](../CONTRIBUTING.md#releases). Runtime fetching has the publication
-prerequisite described in [Get A Runtime](#get-a-runtime).
+secret. See [Releases](../CONTRIBUTING.md#releases). Runtime fetching has the
+publication prerequisite described in [Get A Runtime](#get-a-runtime).
 
 ## Choosing A Launch Workflow
 
